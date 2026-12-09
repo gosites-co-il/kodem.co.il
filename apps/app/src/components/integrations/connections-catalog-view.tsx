@@ -1746,6 +1746,28 @@ function ConnectionDetailSheet({
   );
 }
 
+const OAUTH_RETURN_KEY = 'kodem.oauth.returnTo';
+
+/** Remember where to come back to after an OAuth redirect (same-site paths only). */
+export function rememberOAuthReturnTo(path: string) {
+  if (!path.startsWith('/') || path.startsWith('//')) return;
+  try {
+    sessionStorage.setItem(OAUTH_RETURN_KEY, path);
+  } catch {
+    // Storage unavailable: the owner lands on the connections page instead.
+  }
+}
+
+function consumeOAuthReturnTo(): string | null {
+  try {
+    const path = sessionStorage.getItem(OAUTH_RETURN_KEY);
+    sessionStorage.removeItem(OAUTH_RETURN_KEY);
+    return path && path.startsWith('/') && !path.startsWith('//') ? path : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Isolated so useSearchParams Suspense does not remount the catalog. */
 function ConnectionOAuthQueryEffects({
   basePath,
@@ -1761,6 +1783,15 @@ function ConnectionOAuthQueryEffects({
   useEffect(() => {
     const connected = searchParams.get('connected');
     const oauthError = searchParams.get('error');
+    // An OAuth started from onboarding returns the owner to setup.
+    const returnTo = consumeOAuthReturnTo();
+    if (returnTo && (connected || oauthError)) {
+      const query = connected
+        ? `connected=${encodeURIComponent(connected)}`
+        : `error=${encodeURIComponent(oauthError ?? '')}`;
+      window.location.replace(`${returnTo}?${query}`);
+      return;
+    }
     if (connected) {
       onConnected(connected);
       if (isIntegrationId(connected)) {

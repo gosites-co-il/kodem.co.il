@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
+import { api } from '../../../lib/api';
 import { Skeleton } from '@kodem/design-system/components/ui/skeleton';
 import {
   SetupHeadline,
@@ -10,13 +11,14 @@ import {
 } from '../setup-shell';
 import type { SetupScreenProps } from '../setup-journey';
 
-const READY_ITEMS = [
-  'פרופיל עסק מאושר',
-  'סביבת עבודה מוכנה',
-  'CRM מוכן',
-  'בסיס ידע מחובר לפרופיל',
-  'AI מוגדר',
-];
+const CHANNEL_LABELS: Record<string, string> = {
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  google_business: 'Google Business',
+};
+
+type ReadyItem = { label: string; done: boolean; hint?: string };
 
 function ReadyCalculatingSkeleton() {
   return (
@@ -51,6 +53,7 @@ function ReadyCalculatingSkeleton() {
 }
 
 export function ReadyScreen({
+  state,
   isSubmitting,
   error,
   onComplete,
@@ -58,6 +61,7 @@ export function ReadyScreen({
   onRefresh,
 }: SetupScreenProps & { onComplete: () => void }) {
   const [calculating, setCalculating] = useState(true);
+  const [coverage, setCoverage] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,6 +69,8 @@ export function ReadyScreen({
     void (async () => {
       try {
         await onRefresh?.();
+        const record = await api.getBusinessRecord().catch(() => null);
+        if (!cancelled && record) setCoverage(Math.round(record.knowledgeCoverage * 100));
       } finally {
         // Brief settle so skeleton is visible while final prefs land.
         await new Promise((resolve) => setTimeout(resolve, 600));
@@ -78,6 +84,22 @@ export function ReadyScreen({
   }, [onRefresh]);
 
   const showSkeleton = calculating || isSubmitting;
+  const connected = (state.setup.connections?.connected ?? []).map((id) => CHANNEL_LABELS[id] ?? id);
+  const messaging = connected.filter((name) => name !== 'Google Business');
+  const items: ReadyItem[] = [
+    { label: 'פרופיל העסק אושר', done: Boolean(state.setup.confirmedProfile) },
+    coverage === null
+      ? { label: 'הידע של הסוכן נשמר', done: Boolean(state.setup.confirmedProfile) }
+      : {
+          label: `הסוכן יודע לענות על ${coverage}% מהשאלות הנפוצות`,
+          done: coverage >= 50,
+          hint: coverage < 50 ? 'אפשר להשלים בכל רגע מפרופיל העסק' : undefined,
+        },
+    messaging.length
+      ? { label: `הסוכן מחובר ל-${messaging.join(', ')}`, done: true }
+      : { label: 'עוד לא חובר ערוץ שיחה', done: false, hint: 'אפשר לחבר WhatsApp מהדשבורד' },
+    { label: 'ה-CRM מוכן לקבל לידים', done: true },
+  ];
 
   if (showSkeleton) {
     return (
@@ -100,15 +122,24 @@ export function ReadyScreen({
     <SetupShell>
       <SetupHeadline
         title="מתחילים לעבוד"
-        subtitle="הכול מוכן. אפשר להיכנס לסביבת העבודה."
+        subtitle="זה המצב של העסק שלכם בקודם. בדשבורד תוכלו לנסות את הסוכן."
       />
 
       <div className="mb-8 space-y-6">
         <ul className="space-y-2">
-          {READY_ITEMS.map((item) => (
-            <li key={item} className="flex items-center gap-3 text-sm">
-              <Check className="size-4 text-primary" aria-hidden />
-              {item}
+          {items.map((item) => (
+            <li key={item.label} className="flex items-start gap-3 text-sm">
+              {item.done ? (
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+              ) : (
+                <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span>
+                {item.label}
+                {item.hint ? (
+                  <span className="block text-xs text-muted-foreground">{item.hint}</span>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
