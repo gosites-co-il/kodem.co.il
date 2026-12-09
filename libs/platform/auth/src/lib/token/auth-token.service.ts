@@ -1,9 +1,12 @@
-import { createHash, randomBytes } from 'crypto';
 import {
   AuthTokenType,
   UserId,
 } from '@kodem/contracts';
 import { AuthTokenRepository } from '@kodem/database';
+import { generateRawToken, hashToken } from '@kodem/shared/utils';
+
+// Defined in @kodem/shared/utils to avoid a platform-auth ↔ platform-workspace cycle.
+export { generateRawToken, hashToken };
 
 function ttlMs(envKey: string, fallbackHours: number): number {
   const raw = process.env[envKey];
@@ -12,14 +15,6 @@ function ttlMs(envKey: string, fallbackHours: number): number {
     if (!Number.isNaN(n) && n > 0) return n;
   }
   return fallbackHours * 60 * 60 * 1000;
-}
-
-export function hashToken(raw: string): string {
-  return createHash('sha256').update(raw).digest('hex');
-}
-
-export function generateRawToken(): string {
-  return randomBytes(32).toString('base64url');
 }
 
 export class AuthTokenService {

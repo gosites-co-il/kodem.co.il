@@ -4,6 +4,9 @@ import type {
   BiRecommendation,
   NormalizedDiscoveryContext,
 } from '@kodem/contracts';
+// Known boundary exception: engines should receive the LLM through a contracts
+// interface. Removed by Stage 1 (docs/00-foundation roadmap), item 7.
+// eslint-disable-next-line @nx/enforce-module-boundaries
 import {
   defaultLLMProvider,
   routeModel,

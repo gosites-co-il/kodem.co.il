@@ -1,7 +1,7 @@
 import type { DiscoveryRunInput, DiscoveryRunResult } from '../discovery/result';
 import type { BusinessReport } from './report';
 
-export interface BusinessIntelligenceInput extends DiscoveryRunInput {}
+export type BusinessIntelligenceInput = DiscoveryRunInput;
 
 export interface NormalizedDiscoveryContext {
   businessName: string;

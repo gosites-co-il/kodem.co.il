@@ -62,7 +62,9 @@ app (Next.js) ──/api/* rewrite──▶ api (NestJS) ──emit──▶ Eve
 
 - `scope:engine` may import only contracts, events and other engines — no database, platform, integrations or HTTP. Engines must be stateless and return structured results.
 - `scope:web` (apps/app) may not import engines or database.
-- `scope:module` may not import engines or database; it communicates via events/contracts.
+- `scope:module` may not import engines; it persists through `@kodem/database` and communicates with engines via events/contracts.
+- `scope:platform` may use `@kodem/integrations` (connections and channels are built on the adapters).
+- One known exception: `engines/business-intelligence` imports `@kodem/platform/ai` (marked with an eslint-disable); it is due to move to an LLM interface in `@kodem/contracts`.
 - `scope:worker` may not import modules.
 - Libs never import from apps. Import libs only through their alias/public `index.ts`, never deep relative paths.
 

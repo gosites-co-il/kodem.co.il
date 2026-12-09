@@ -19,7 +19,7 @@ import {
   generateRawToken,
   hashToken,
   RateLimitService,
-} from '@kodem/platform/auth';
+} from '@kodem/shared/utils';
 import { AuditService } from '@kodem/platform/audit';
 import { NotificationService } from '@kodem/platform/notifications';
 import { EntitlementsService } from '@kodem/platform/subscription';

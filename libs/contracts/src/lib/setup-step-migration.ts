@@ -78,7 +78,7 @@ export function migrateLegacyStepIndex(
   setup: WorkspaceSetupData,
 ): number {
   const fromVersion = setup.setupJourneyVersion ?? 1;
-  let raw = remapJourneyIndex(Math.max(0, index), fromVersion);
+  const raw = remapJourneyIndex(Math.max(0, index), fromVersion);
 
   // Step 1 (identity) is required before any later questionnaire step.
   if (!setup.identityComplete) {

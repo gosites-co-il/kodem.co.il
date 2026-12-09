@@ -13,4 +13,6 @@ export {
   parseEmailDomain,
   websiteUrlFromEmailDomain,
 } from './lib/email-domain';
+export { hashToken, generateRawToken } from './lib/secure-token';
+export { RateLimitService, type RateLimitResult } from './lib/rate-limit';
 

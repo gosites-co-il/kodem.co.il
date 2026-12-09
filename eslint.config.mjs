@@ -9,7 +9,10 @@ export default [
       '**/dist',
       '**/vite.config.*.timestamp*',
       '**/vitest.config.*.timestamp*',
-      'libs/database/src/generated/**',
+      // Generated code. Project configs extend this file and resolve ignore patterns
+      // from their own folder, so these must not be anchored to the repo root.
+      '**/src/generated/**',
+      '**/.astro/**',
     ],
   },
   {
@@ -95,6 +98,8 @@ export default [
                 'scope:events',
                 'scope:workspace',
                 'scope:database',
+                // Connections and channels are built on integration adapters.
+                'scope:integration',
               ],
             },
             {
@@ -117,6 +122,8 @@ export default [
                 'scope:workspace',
                 'scope:module',
                 'scope:shared',
+                // Modules persist their own records through the repositories.
+                'scope:database',
               ],
             },
             {
