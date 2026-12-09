@@ -96,6 +96,69 @@ describe('OpenAiWebSearchProvider', () => {
   });
 });
 
+describe('WebSearchProviderError kinds', () => {
+  const config = { id: 'openai' as const, apiKey: 'k', model: 'm' };
+
+  it('classifies 500 as http with status', async () => {
+    const provider = new OpenAiWebSearchProvider(config, fakeFetch({}, 500).impl);
+    await expect(provider.search(request)).rejects.toMatchObject({ kind: 'http', status: 500 });
+  });
+
+  it('classifies a fetch TimeoutError as timeout', async () => {
+    const impl = (async () => {
+      throw new DOMException('x', 'TimeoutError');
+    }) as typeof fetch;
+    await expect(new OpenAiWebSearchProvider(config, impl).search(request)).rejects.toMatchObject({
+      kind: 'timeout',
+    });
+  });
+
+  it('classifies other fetch failures as network', async () => {
+    const impl = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    await expect(new OpenAiWebSearchProvider(config, impl).search(request)).rejects.toMatchObject({
+      kind: 'network',
+    });
+  });
+
+  it('classifies a malformed body as invalid_response', async () => {
+    const impl = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('bad json');
+      },
+    })) as unknown as typeof fetch;
+    const error = await new OpenAiWebSearchProvider(config, impl)
+      .search(request)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WebSearchProviderError);
+    expect(error).toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('classifies a body-read timeout as timeout', async () => {
+    const impl = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new DOMException('x', 'TimeoutError');
+      },
+    })) as unknown as typeof fetch;
+    await expect(new OpenAiWebSearchProvider(config, impl).search(request)).rejects.toMatchObject({
+      kind: 'timeout',
+    });
+  });
+
+  it('throws WebSearchProviderError on gemini non-2xx', async () => {
+    const provider = new GeminiWebSearchProvider(
+      { id: 'gemini', apiKey: 'k', model: 'm' },
+      fakeFetch({}, 429).impl,
+    );
+    await expect(provider.search(request)).rejects.toMatchObject({ kind: 'http', status: 429 });
+  });
+});
+
 describe('GeminiWebSearchProvider', () => {
   it('gemini sends google_search tool and reads grounding uris', async () => {
     const { impl, calls } = fakeFetch({

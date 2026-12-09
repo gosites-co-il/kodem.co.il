@@ -17,11 +17,54 @@ const DEFAULT_MODELS: Record<WebSearchProviderId, string> = {
   gemini: 'gemini-2.5-flash',
 };
 
+export type WebSearchProviderErrorKind =
+  | 'timeout'
+  | 'http'
+  | 'network'
+  | 'invalid_response';
+
 export class WebSearchProviderError extends Error {
-  constructor(message: string) {
+  cause?: unknown;
+
+  constructor(
+    message: string,
+    readonly kind: WebSearchProviderErrorKind,
+    readonly status?: number,
+    options?: { cause?: unknown },
+  ) {
     super(message);
     this.name = 'WebSearchProviderError';
+    if (options && 'cause' in options) this.cause = options.cause;
   }
+}
+
+function classify(name: string, error: unknown, body: boolean): WebSearchProviderError {
+  // DOMException is not always an Error instance across realms; read by shape.
+  const shape = (error ?? {}) as { name?: unknown; message?: unknown };
+  const errorName = typeof shape.name === 'string' ? shape.name : '';
+  const detail = typeof shape.message === 'string' ? shape.message : 'unknown error';
+  if (errorName === 'TimeoutError' || errorName === 'AbortError') {
+    return new WebSearchProviderError(
+      `Web search provider ${name} timed out`,
+      'timeout',
+      undefined,
+      { cause: error },
+    );
+  }
+  if (body) {
+    return new WebSearchProviderError(
+      `Web search provider ${name} returned an unreadable response: ${detail}`,
+      'invalid_response',
+      undefined,
+      { cause: error },
+    );
+  }
+  return new WebSearchProviderError(
+    `Web search provider ${name} request failed: ${detail}`,
+    'network',
+    undefined,
+    { cause: error },
+  );
 }
 
 export function resolveWebSearchConfig(
@@ -61,18 +104,20 @@ async function postJson(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    throw new WebSearchProviderError(
-      `Web search provider ${name} request failed: ${
-        error instanceof Error ? error.message : 'unknown error'
-      }`,
-    );
+    throw classify(name, error, false);
   }
   if (!response.ok) {
     throw new WebSearchProviderError(
       `Web search provider ${name} returned ${response.status}`,
+      'http',
+      response.status,
     );
   }
-  return response.json();
+  try {
+    return await response.json();
+  } catch (error) {
+    throw classify(name, error, true);
+  }
 }
 
 interface OpenAiResponse {
