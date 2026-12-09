@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { HealthController } from './health.controller';
-import { WorkspaceModule } from './workspace/workspace.module';
 import { AuthModule } from './auth/auth.module';
 import { PlatformWorkspaceModule } from './platform-workspace/platform-workspace.module';
 import { EntryModule } from './entry/entry.module';
@@ -19,7 +18,6 @@ import { AdminModule } from './admin/admin.module';
   imports: [
     AuthModule,
     PlatformWorkspaceModule,
-    WorkspaceModule,
     EntryModule,
     BillingModule,
     CrmModule,
