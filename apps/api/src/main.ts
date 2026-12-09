@@ -22,6 +22,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const globalPrefix = 'api';
   app.setGlobalPrefix(globalPrefix);
+  // Azure Container Apps sits behind one ingress hop: trust it so req.ip is the client IP.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
   const marketingUrl =

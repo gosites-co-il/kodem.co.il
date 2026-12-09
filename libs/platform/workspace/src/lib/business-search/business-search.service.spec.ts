@@ -112,6 +112,17 @@ describe('primaryAsset', () => {
 });
 
 describe('BusinessSearchService', () => {
+  it('assertIpAllowed enforces hourly and daily ip limits without loading a workspace', async () => {
+    const h = build();
+    await expect(h.service.assertIpAllowed(IP)).resolves.toBeUndefined();
+    h.log.countByIpSince.mockResolvedValue(5);
+    await expect(h.service.assertIpAllowed(IP)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    h.log.countByIpSince.mockImplementation(async (_ip: string, since: Date) =>
+      Date.now() - since.getTime() > 3_600_000 + 1000 ? 20 : 0,
+    );
+    await expect(h.service.assertIpAllowed(IP)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+  });
+
   it('rate limits the 6th search from one ip in an hour', async () => {
     const h = build();
     h.log.countByIpSince.mockImplementation(async (_ip: string, since: Date) =>

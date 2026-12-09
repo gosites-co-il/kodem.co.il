@@ -3,19 +3,27 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
+  NotFoundException,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { WorkspaceSetupService } from '@kodem/platform/workspace';
+import {
+  BusinessCandidateNotFoundError,
+  BusinessSearchRateLimitedError,
+  WorkspaceSetupService,
+} from '@kodem/platform/workspace';
 import { checkHostnameAvailable } from '@kodem/integrations';
 import type {
   AdvanceSetupInput,
   PlatformContext,
   WorkspaceId,
 } from '@kodem/contracts';
-import type { Response } from 'express';
+import { createHash } from 'crypto';
+import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 import { ApiAuthService } from '../auth/auth.service';
@@ -23,6 +31,27 @@ import {
   setAccessCookie,
   setRefreshCookie,
 } from '../auth/auth-cookies';
+
+const RATE_LIMITED_MESSAGE =
+  'יותר מדי חיפושים. אפשר להדביק לינק לאתר או לרשת במקום.';
+
+/** sha256 of the caller IP salted with the JWT secret; the raw IP is never stored or logged. */
+function hashIp(req: Request): string {
+  const salt = process.env['JWT_SECRET'] ?? 'kodem-dev-secret-change-in-production';
+  return createHash('sha256')
+    .update(`${salt}:${req.ip ?? 'unknown'}`)
+    .digest('hex');
+}
+
+function mapSearchError(error: unknown): never {
+  if (error instanceof BusinessSearchRateLimitedError) {
+    throw new HttpException(RATE_LIMITED_MESSAGE, 429);
+  }
+  if (error instanceof BusinessCandidateNotFoundError) {
+    throw new NotFoundException(error.message);
+  }
+  throw error;
+}
 
 @Controller('workspace/setup')
 export class WorkspaceSetupController {
@@ -42,15 +71,20 @@ export class WorkspaceSetupController {
    */
   @Post('guest')
   async createGuest(
-    @Body() body: { websiteUrl?: string },
+    @Body() body: { websiteUrl?: string; businessName?: string },
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (!body.websiteUrl?.trim()) {
-      throw new BadRequestException('websiteUrl is required');
+    if (!body.websiteUrl?.trim() && !body.businessName?.trim()) {
+      throw new BadRequestException('websiteUrl or businessName is required');
     }
 
     try {
-      const guest = await this.setupService.createGuestSession(body.websiteUrl);
+      const guest = await this.setupService.createGuestSession({
+        websiteUrl: body.websiteUrl,
+        businessName: body.businessName,
+        ipHash: hashIp(req),
+      });
       const session = await this.authService.authService.issueSession(
         guest.user,
         {
@@ -68,9 +102,55 @@ export class WorkspaceSetupController {
         setup: guest.setup,
       };
     } catch (error) {
+      if (error instanceof BusinessSearchRateLimitedError) mapSearchError(error);
       throw new BadRequestException(
         error instanceof Error ? error.message : 'Failed to start guest setup',
       );
+    }
+  }
+
+  /** Public: lets marketing know whether name search is available. */
+  @Get('search/enabled')
+  searchEnabled() {
+    return { enabled: this.setupService.isBusinessSearchEnabled() };
+  }
+
+  @Post('search')
+  @UseGuards(JwtAuthGuard)
+  async searchBusiness(
+    @CurrentContext() context: PlatformContext,
+    @Body() body: { businessName?: string; hint?: string },
+    @Req() req: Request,
+  ) {
+    const query = body.businessName?.trim();
+    if (!query) throw new BadRequestException('businessName is required');
+    try {
+      return await this.setupService.searchBusiness(context.workspace.id, {
+        query: query.slice(0, 80),
+        hint: body.hint?.trim().slice(0, 120) || undefined,
+        ipHash: hashIp(req),
+      });
+    } catch (error) {
+      return mapSearchError(error);
+    }
+  }
+
+  @Post('search/select')
+  @UseGuards(JwtAuthGuard)
+  async selectBusinessCandidate(
+    @CurrentContext() context: PlatformContext,
+    @Body() body: { candidateId?: string },
+  ) {
+    if (!body.candidateId?.trim()) {
+      throw new BadRequestException('candidateId is required');
+    }
+    try {
+      return await this.setupService.selectBusinessCandidate(
+        context.workspace.id,
+        body.candidateId,
+      );
+    } catch (error) {
+      return mapSearchError(error);
     }
   }
 

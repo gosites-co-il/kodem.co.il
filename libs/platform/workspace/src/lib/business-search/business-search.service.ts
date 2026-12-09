@@ -4,6 +4,7 @@ import type {
   BusinessCandidate,
   BusinessSearchFailure,
   BusinessSearchState,
+  EventType,
   SetupBusinessData,
   SetupSocialChannel,
   WebSearchProvider,
@@ -33,7 +34,7 @@ export interface BusinessSearchDeps {
   checkWebsite: (url: string) => Promise<boolean>;
   setup: SetupStore;
   emit: (event: {
-    type: string;
+    type: EventType;
     workspaceId: WorkspaceId;
     payload: Record<string, unknown>;
   }) => Promise<void>;
@@ -115,18 +116,22 @@ export class BusinessSearchService {
     }
   }
 
-  async assertAllowed(input: { workspaceId: WorkspaceId; ipHash: string }): Promise<void> {
+  /** Per-IP limit only; usable before a workspace exists. */
+  async assertIpAllowed(ipHash: string): Promise<void> {
     const now = this.now();
-    const [hour, day, setup] = await Promise.all([
-      this.deps.log.countByIpSince(input.ipHash, new Date(now.getTime() - HOUR_MS)),
-      this.deps.log.countByIpSince(input.ipHash, new Date(now.getTime() - DAY_MS)),
-      this.deps.setup.load(input.workspaceId),
+    const [hour, day] = await Promise.all([
+      this.deps.log.countByIpSince(ipHash, new Date(now.getTime() - HOUR_MS)),
+      this.deps.log.countByIpSince(ipHash, new Date(now.getTime() - DAY_MS)),
     ]);
-    if (
-      hour >= MAX_PER_IP_HOUR ||
-      day >= MAX_PER_IP_DAY ||
-      (normalizeSearchState(setup.businessSearch, now)?.attempts ?? 0) >= MAX_PER_WORKSPACE
-    ) {
+    if (hour >= MAX_PER_IP_HOUR || day >= MAX_PER_IP_DAY) {
+      throw new BusinessSearchRateLimitedError();
+    }
+  }
+
+  async assertAllowed(input: { workspaceId: WorkspaceId; ipHash: string }): Promise<void> {
+    await this.assertIpAllowed(input.ipHash);
+    const setup = await this.deps.setup.load(input.workspaceId);
+    if ((normalizeSearchState(setup.businessSearch, this.now())?.attempts ?? 0) >= MAX_PER_WORKSPACE) {
       throw new BusinessSearchRateLimitedError();
     }
   }
