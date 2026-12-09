@@ -19,6 +19,7 @@ const CHANNELS: { id: AgentChannel; label: string }[] = [
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'instagram', label: 'Instagram' },
   { id: 'facebook_messenger', label: 'Messenger' },
+  { id: 'telegram', label: 'Telegram' },
 ];
 
 const HANDOFF_MAX = 500;

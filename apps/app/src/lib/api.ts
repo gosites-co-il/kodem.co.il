@@ -891,6 +891,13 @@ export const api = {
     return request<{ catalog: ConnectionCatalogItem[] }>('/connections');
   },
 
+  connectTelegram(botToken: string) {
+    return request<ConnectionActionResult>('/channels/telegram/connect', {
+      method: 'POST',
+      body: JSON.stringify({ botToken }),
+    });
+  },
+
   connectIntegration(
     integrationId: string,
     body?: {

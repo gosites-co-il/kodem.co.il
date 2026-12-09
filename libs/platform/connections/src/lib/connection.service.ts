@@ -1,6 +1,7 @@
 import type {
   BindConnectionResourceInput,
   ConnectionActionResult,
+  ConnectionId,
   ConnectionAnalyticsPropertiesResult,
   ConnectionBusinessLocationsResult,
   ConnectionCatalogItem,
@@ -33,6 +34,7 @@ import {
   AgentSettingsRepository,
 } from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
+import { randomBytes } from 'node:crypto';
 import {
   defaultImportRange,
   defaultPreviewRange,
@@ -58,6 +60,10 @@ import {
   SHEETS_IMPORT_ROW_CAP,
   SHEETS_IMPORT_ROW_HARD_CAP,
   subscribeWhatsAppWaba,
+  isTelegramBotToken,
+  telegramDeleteWebhook,
+  telegramGetMe,
+  telegramSetWebhook,
 } from '@kodem/integrations';
 import {
   PLATFORM_INTEGRATIONS,
@@ -189,7 +195,20 @@ function resolveImportColumns(
 }
 
 /** Integrations whose messages the AI agent answers. */
-const AGENT_INTEGRATIONS = new Set<string>(['whatsapp', 'instagram', 'facebook']);
+const AGENT_INTEGRATIONS = new Set<string>(['whatsapp', 'instagram', 'facebook', 'telegram']);
+
+/** Where Telegram posts a bot's updates. The app proxies /api to the API. */
+export function telegramWebhookUrl(connectionId: string): string {
+  const base = (process.env['APP_URL'] ?? 'http://localhost:3000').replace(/\/+$/, '');
+  return `${base}/api/channels/telegram/${encodeURIComponent(connectionId)}/webhook`;
+}
+
+export interface TelegramWebhookTarget {
+  workspaceId: WorkspaceId;
+  connectionId: string;
+  botId: string;
+  webhookSecret: string;
+}
 
 export class ConnectionService {
   private readonly connections = new WorkspaceConnectionRepository();
@@ -574,6 +593,102 @@ export class ConnectionService {
             : 'השלמת WhatsApp Embedded Signup נכשלה',
       };
     }
+  }
+
+  /**
+   * Connect a Telegram bot with the token from BotFather: check it, store it
+   * encrypted with a fresh webhook secret, and point the bot's webhook here.
+   */
+  async connectTelegramBot(
+    workspaceId: WorkspaceId,
+    actorId: UserId,
+    botToken: string,
+  ): Promise<ConnectionActionResult> {
+    const token = botToken.trim();
+    if (!isTelegramBotToken(token)) {
+      return { success: false, code: 'error', message: 'הטוקן לא תקין. העתיקו אותו מ-BotFather כמו שהוא' };
+    }
+    let bot: Awaited<ReturnType<typeof telegramGetMe>>;
+    try {
+      bot = await telegramGetMe(token);
+    } catch {
+      return { success: false, code: 'error', message: 'Telegram לא אישר את הטוקן. בדקו שהעתקתם אותו נכון' };
+    }
+
+    const existing = (await this.connections.findByWorkspace(workspaceId)).find(
+      (c) => c.integrationId === 'telegram' && c.externalAccountId === bot.id,
+    );
+    const webhookSecret = randomBytes(32).toString('hex');
+    const persist = await this.persistConnected({
+      workspaceId,
+      integrationId: 'telegram',
+      provider: 'telegram',
+      actorId,
+      result: {
+        success: true,
+        code: 'ok',
+        credentials: { botToken: token, webhookSecret },
+        externalAccountId: bot.id,
+        externalAccountName: bot.username ? `@${bot.username}` : bot.name,
+        capabilities: ['messaging.telegram.send', 'messaging.telegram.receive'],
+      },
+      connectionId: existing?.id,
+      auditAction: existing ? 'connection.reconnected' : 'connection.connected',
+      eventType: EVENT_TYPES.CONNECTION_CONNECTED,
+    });
+    if (!persist.success || !persist.connection) return persist;
+
+    const connectionId = persist.connection.id;
+    const connection = await this.connections.updateMetadata(workspaceId, connectionId, {
+      botId: bot.id,
+      botUsername: bot.username,
+      lastBoundAt: new Date().toISOString(),
+    });
+    try {
+      await telegramSetWebhook(token, telegramWebhookUrl(connectionId), webhookSecret);
+    } catch (err) {
+      console.error('[connections] Telegram setWebhook failed', err);
+      return {
+        success: false,
+        code: 'error',
+        message: 'הבוט נשמר, אבל Telegram לא קיבל את כתובת ה-webhook. נסו שוב בעוד רגע',
+        connection: connection ?? persist.connection,
+      };
+    }
+    return {
+      success: true,
+      code: 'ok',
+      message: `Telegram חובר: ${bot.username ? `@${bot.username}` : bot.name}`,
+      connection: connection ?? persist.connection,
+    };
+  }
+
+  /** The bot behind a webhook call; null when the connection is gone. */
+  async telegramWebhookTarget(connectionId: string): Promise<TelegramWebhookTarget | null> {
+    const connection = await this.connections.findByIdForWebhook(connectionId);
+    if (!connection || connection.integrationId !== 'telegram') return null;
+    const creds = await this.readCredentials(connection.id);
+    const botId = typeof connection.metadata?.['botId'] === 'string' ? connection.metadata['botId'] : '';
+    if (!creds?.['webhookSecret'] || !botId) return null;
+    return {
+      workspaceId: connection.workspaceId,
+      connectionId: connection.id,
+      botId,
+      webhookSecret: creds['webhookSecret'],
+    };
+  }
+
+  /** The bot token for sending, only for a connected Telegram connection of this workspace. */
+  async telegramBotToken(workspaceId: WorkspaceId, connectionId: string): Promise<string | null> {
+    const connection = await this.connections.findById(workspaceId, connectionId);
+    if (!connection || connection.integrationId !== 'telegram') return null;
+    const creds = await this.readCredentials(connection.id);
+    return creds?.['botToken'] ?? null;
+  }
+
+  private async readCredentials(connectionId: ConnectionId): Promise<Record<string, string> | null> {
+    const ciphertext = await this.credentials.findCiphertext(connectionId);
+    return ciphertext ? this.store.decrypt(ciphertext) : null;
   }
 
   private async persistConnected(input: {
@@ -2022,6 +2137,17 @@ export class ConnectionService {
     const existing = await this.connections.findById(workspaceId, id);
     if (!existing) {
       return { success: false, code: 'error', message: 'Connection not found' };
+    }
+
+    if (existing.provider === 'telegram') {
+      const token = await this.telegramBotToken(workspaceId, id);
+      if (token) {
+        try {
+          await telegramDeleteWebhook(token);
+        } catch (err) {
+          console.error('[connections] removing the Telegram webhook failed', err);
+        }
+      }
     }
 
     const adapter = getConnectionAdapter(existing.provider);

@@ -121,6 +121,17 @@ export const PLATFORM_INTEGRATIONS: IntegrationDefinition[] = [
     backsChannels: ['whatsapp'],
   },
   {
+    id: 'telegram',
+    name: 'Telegram',
+    category: 'messaging',
+    description: 'בוט Telegram שעונה ללקוחות',
+    status: 'available',
+    provider: 'telegram',
+    icon: 'telegram',
+    capabilities: ['messaging.telegram.send', 'messaging.telegram.receive'],
+    backsChannels: ['telegram'],
+  },
+  {
     id: 'slack',
     name: 'Slack',
     category: 'productivity',
@@ -182,8 +193,8 @@ export const PLATFORM_CHANNELS: ChannelDefinition[] = [
     type: 'telegram',
     name: 'Telegram',
     description: 'הודעות Telegram',
-    allowedProviders: [],
-    status: 'coming_soon',
+    allowedProviders: ['telegram'],
+    status: 'available',
   },
   {
     type: 'phone',

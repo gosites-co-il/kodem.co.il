@@ -21,6 +21,7 @@ export const CONVERSATION_REPLY_CHANNELS = [
   'whatsapp',
   'instagram',
   'facebook_messenger',
+  'telegram',
   'email',
 ] as const satisfies readonly ChannelType[];
 

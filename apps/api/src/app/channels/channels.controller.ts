@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -128,6 +129,19 @@ export class ChannelsController {
   ) {
     const channel = await this.channels.getByType(context.workspace.id, type);
     return { channel };
+  }
+
+  /** Connect a Telegram bot by its BotFather token and open the Telegram channel. */
+  @Post('telegram/connect')
+  @RequirePermissions('connections:manage')
+  async connectTelegram(
+    @CurrentContext() context: PlatformContext,
+    @Body() body: { botToken?: unknown },
+  ) {
+    const token = typeof body?.botToken === 'string' ? body.botToken : '';
+    const result = await this.channels.connectTelegram(context.workspace.id, token, context.user.id);
+    if (!result.success) throw new BadRequestException(result.message ?? 'חיבור Telegram נכשל');
+    return result;
   }
 
   @Post(':type/configure')

@@ -106,6 +106,17 @@ export class WorkspaceConnectionRepository {
     return row ? mapConnection(row) : null;
   }
 
+  /**
+   * Webhook entry points only: the caller proves ownership with a secret
+   * stored on the connection before acting on the result.
+   */
+  async findByIdForWebhook(id: string): Promise<WorkspaceConnection | null> {
+    const row = await this.db.workspaceConnection.findFirst({
+      where: { id, status: 'connected' },
+    });
+    return row ? mapConnection(row) : null;
+  }
+
   async findByIntegration(
     workspaceId: WorkspaceId,
     integrationId: IntegrationId,

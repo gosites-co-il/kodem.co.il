@@ -73,10 +73,7 @@ function defaultDeps(): Deps {
     threads: new ConversationAgentRepository(),
     profiles: new BusinessProfileRepository(),
     reports: new BusinessReportRepository(),
-    send: async (workspaceId, channel, to, body) => {
-      if (channel === 'telegram') return { success: false, message: 'Telegram is not connected yet' };
-      return channels.sendMessaging(workspaceId, channel, { to, body });
-    },
+    send: (workspaceId, channel, to, body) => channels.sendMessaging(workspaceId, channel, { to, body }),
     leads: new AgentLeadRepository(),
     notify: async (payload) => {
       await new MailRouter().deliver(payload);

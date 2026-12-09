@@ -42,6 +42,7 @@ export type IntegrationId =
   | 'instagram'
   | 'google_ads'
   | 'whatsapp'
+  | 'telegram'
   | 'slack'
   | 'zoom'
   /** @deprecated Use facebook / instagram / whatsapp */

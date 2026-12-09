@@ -213,6 +213,7 @@ export const INTEGRATION_ICONS: Record<
   meta: MetaIcon,
   google_ads: GoogleAdsIcon,
   whatsapp: WhatsAppIcon,
+  telegram: TelegramIcon,
   slack: SlackIcon,
   zoom: ZoomIcon,
 };

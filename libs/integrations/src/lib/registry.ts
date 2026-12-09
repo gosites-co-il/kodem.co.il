@@ -3,10 +3,12 @@ import type { ConnectionProviderAdapter } from './types';
 import { stubAdapter } from './types';
 import { googleConnectionAdapter } from './google/adapter';
 import { metaConnectionAdapter } from './meta/adapter';
+import { telegramConnectionAdapter } from './telegram/bot';
 
 const adapters: ConnectionProviderAdapter[] = [
   googleConnectionAdapter,
   metaConnectionAdapter,
+  telegramConnectionAdapter,
   stubAdapter(
     'microsoft',
     ['email.read', 'email.send', 'calendar.read', 'calendar.write'],

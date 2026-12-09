@@ -47,6 +47,7 @@ import { api, isApiError } from '../../lib/api';
 import { can } from '../../lib/auth/permissions';
 import { useAuth } from '../../providers/auth-provider';
 import { IntegrationIcon } from './integration-icons';
+import { TelegramConnectDialog } from './telegram-connect-dialog';
 import { WhatsAppSignupWizard } from './whatsapp-signup-wizard';
 
 function isActionFailure(
@@ -1826,6 +1827,7 @@ export function ConnectionsCatalogView() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<IntegrationId | null>(() =>
     routeIntegrationFromPath(pathname),
   );
@@ -1943,6 +1945,10 @@ export function ConnectionsCatalogView() {
     accessMode?: 'full' | 'readonly',
   ) {
     if (!canManage) return;
+    if (integrationId === 'telegram') {
+      setTelegramOpen(true);
+      return;
+    }
     setBusyId(integrationId);
     setError(null);
     setInfo(null);
@@ -2330,6 +2336,14 @@ export function ConnectionsCatalogView() {
         onTest={(id) => void testConnection(id)}
         onSetActive={(id, active) => void setConnectionActive(id, active)}
         testResult={testResult}
+      />
+      <TelegramConnectDialog
+        open={telegramOpen}
+        onOpenChange={setTelegramOpen}
+        onConnected={(message) => {
+          setInfo(message);
+          void load();
+        }}
       />
     </div>
   );

@@ -9,6 +9,7 @@ import { can } from '../../../lib/auth/permissions';
 import { useAuth } from '../../../providers/auth-provider';
 import { IntegrationIcon } from '../../integrations/integration-icons';
 import { rememberOAuthReturnTo } from '../../integrations/connections-catalog-view';
+import { TelegramConnectDialog } from '../../integrations/telegram-connect-dialog';
 import { WhatsAppSignupWizard } from '../../integrations/whatsapp-signup-wizard';
 import { SetupHeadline, SetupNavButtons, SetupShell } from '../setup-shell';
 import type { SetupScreenProps } from '../setup-journey';
@@ -18,6 +19,7 @@ const SETUP_INTEGRATIONS: { id: IntegrationId; name: string; why: string }[] = [
   { id: 'whatsapp', name: 'WhatsApp', why: 'הסוכן יענה ללקוחות שכותבים לכם ויפתח לידים.' },
   { id: 'instagram', name: 'Instagram', why: 'מענה אוטומטי להודעות ישירות.' },
   { id: 'facebook', name: 'Facebook', why: 'מענה אוטומטי להודעות בעמוד העסקי.' },
+  { id: 'telegram', name: 'Telegram', why: 'בוט של העסק שעונה ללקוחות ופותח לידים.' },
   { id: 'google_business', name: 'Google Business', why: 'שעות ופרטים מעודכנים מהמקור הרשמי.' },
 ];
 
@@ -33,6 +35,7 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
   const [catalog, setCatalog] = useState<ConnectionCatalogItem[] | null>(null);
   const [busy, setBusy] = useState<IntegrationId | null>(null);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -61,6 +64,10 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
   async function connect(id: IntegrationId) {
     if (id === 'whatsapp') {
       setWhatsappOpen(true);
+      return;
+    }
+    if (id === 'telegram') {
+      setTelegramOpen(true);
       return;
     }
     setBusy(id);
@@ -96,6 +103,15 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
         title="מחברים את הסוכן ללקוחות"
         subtitle="חברו את הערוצים שבהם לקוחות כותבים לכם. אפשר גם לדלג ולחבר אחר כך."
         compact
+      />
+
+      <TelegramConnectDialog
+        open={telegramOpen}
+        onOpenChange={setTelegramOpen}
+        onConnected={(message) => {
+          setNotice(message);
+          void load();
+        }}
       />
 
       {whatsappOpen ? (

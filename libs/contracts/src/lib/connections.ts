@@ -16,7 +16,8 @@ export type ConnectionProviderId =
   | 'kodem'
   | 'google_analytics'
   | 'google_ads'
-  | 'google_business';
+  | 'google_business'
+  | 'telegram';
 
 export type ConnectionCapability =
   | 'email.read'

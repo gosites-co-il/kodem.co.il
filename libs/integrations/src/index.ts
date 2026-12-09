@@ -13,4 +13,5 @@ export * from './lib/meta/instagram';
 export * from './lib/meta/whatsapp';
 export * from './lib/meta/adapter';
 export * from './lib/meta/inbound-buffer';
+export * from './lib/telegram/bot';
 export * from './lib/cloudflare/dns-availability';

@@ -269,7 +269,7 @@ export class ConversationService {
       externalMessageId = sent.messageId;
       externalUserId = to;
     } else {
-      const channel = conversation.channel as 'instagram' | 'facebook_messenger';
+      const channel = conversation.channel as 'instagram' | 'facebook_messenger' | 'telegram';
       const identity = await this.db.crmContactIdentity.findFirst({
         where: {
           workspaceId,

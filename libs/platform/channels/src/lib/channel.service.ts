@@ -1,4 +1,5 @@
 import type {
+  ConnectionActionResult,
   ChannelCatalogItem,
   ChannelType,
   ConfigureChannelInput,
@@ -29,6 +30,7 @@ import {
   listMetaInboundMessages,
   messengerListConversations,
   messengerSendText,
+  telegramSendText,
   whatsappSendText,
 } from '@kodem/integrations';
 import {
@@ -173,6 +175,18 @@ export class ChannelService {
     return result;
   }
 
+  /** Connect a Telegram bot and make it the Telegram channel's connection. */
+  async connectTelegram(
+    workspaceId: WorkspaceId,
+    botToken: string,
+    actorId: UserId,
+  ): Promise<ConnectionActionResult> {
+    const result = await this.connectionService.connectTelegramBot(workspaceId, actorId, botToken);
+    if (!result.success || !result.connection) return result;
+    await this.configure(workspaceId, 'telegram', { connectionId: result.connection.id }, actorId);
+    return result;
+  }
+
   async disconnect(
     workspaceId: WorkspaceId,
     type: ChannelType,
@@ -308,9 +322,10 @@ export class ChannelService {
 
   async sendMessaging(
     workspaceId: WorkspaceId,
-    type: 'whatsapp' | 'instagram' | 'facebook_messenger',
+    type: 'whatsapp' | 'instagram' | 'facebook_messenger' | 'telegram',
     input: MessagingSendInput,
   ): Promise<MessagingSendResult> {
+    if (type === 'telegram') return this.sendTelegram(workspaceId, input);
     const resolved = await this.resolveMetaChannel(workspaceId, type);
     if (resolved.ok === false) {
       return { success: false, message: resolved.message };
@@ -478,6 +493,31 @@ export class ChannelService {
         success: false,
         messages: [],
         message: err instanceof Error ? err.message : 'טעינת הודעות נכשלה',
+      };
+    }
+  }
+
+  private async sendTelegram(
+    workspaceId: WorkspaceId,
+    input: MessagingSendInput,
+  ): Promise<MessagingSendResult> {
+    if (!input.to?.trim() || !input.body?.trim()) {
+      return { success: false, message: 'נא למלא נמען ותוכן' };
+    }
+    const channel = await this.getByType(workspaceId, 'telegram');
+    const binding = channel?.bindings.find((b) => b.isPrimary) ?? channel?.bindings[0];
+    if (!channel || channel.status !== 'connected' || !binding) {
+      return { success: false, message: 'חברו בוט Telegram תחילה' };
+    }
+    const token = await this.connectionService.telegramBotToken(workspaceId, binding.connectionId);
+    if (!token) return { success: false, message: 'חיבור Telegram חסר או מנותק' };
+    try {
+      const sent = await telegramSendText(token, input.to.trim(), input.body);
+      return { success: true, message: 'ההודעה נשלחה ב-Telegram', messageId: sent.messageId };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? `Telegram: ${err.message}` : 'השליחה ב-Telegram נכשלה',
       };
     }
   }

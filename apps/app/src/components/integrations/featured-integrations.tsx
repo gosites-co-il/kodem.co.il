@@ -42,6 +42,7 @@ const FEATURED_LABELS: Record<IntegrationId, string> = {
   slack: 'Slack',
   zoom: 'Zoom',
   meta: 'Meta',
+  telegram: 'Telegram',
 };
 
 function isConnected(item: ConnectionCatalogItem | undefined): boolean {
