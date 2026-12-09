@@ -30,7 +30,10 @@ export interface SetupStore {
 
 export interface BusinessSearchDeps {
   provider: WebSearchProvider | null;
-  log: Pick<BusinessSearchLogRepository, 'reserve' | 'complete' | 'countByIpSince' | 'findCached'>;
+  log: Pick<
+    BusinessSearchLogRepository,
+    'reserve' | 'complete' | 'countByIpSince' | 'findCached' | 'attachWorkspace'
+  >;
   checkWebsite: (url: string) => Promise<boolean>;
   setup: SetupStore;
   emit: (event: {
@@ -116,50 +119,79 @@ export class BusinessSearchService {
     }
   }
 
-  /** Per-IP limit only; usable before a workspace exists. */
-  async assertIpAllowed(ipHash: string): Promise<void> {
-    const now = this.now();
-    const [hour, day] = await Promise.all([
-      this.deps.log.countByIpSince(ipHash, new Date(now.getTime() - HOUR_MS)),
-      this.deps.log.countByIpSince(ipHash, new Date(now.getTime() - DAY_MS)),
-    ]);
-    if (hour >= MAX_PER_IP_HOUR || day >= MAX_PER_IP_DAY) {
-      throw new BusinessSearchRateLimitedError();
-    }
-  }
-
-  async assertAllowed(input: { workspaceId: WorkspaceId; ipHash: string }): Promise<void> {
-    await this.assertIpAllowed(input.ipHash);
-    const setup = await this.deps.setup.load(input.workspaceId);
-    if ((normalizeSearchState(setup.businessSearch, this.now())?.attempts ?? 0) >= MAX_PER_WORKSPACE) {
-      throw new BusinessSearchRateLimitedError();
-    }
-  }
-
-  async start(
-    workspaceId: WorkspaceId,
-    input: { query: string; hint?: string; ipHash: string },
-  ): Promise<void> {
-    await this.assertAllowed({ workspaceId, ipHash: input.ipHash });
-
-    const reservationId = await this.deps.log.reserve({
-      workspaceId,
+  /**
+   * Takes a per-IP slot: reserve first, then count including our own row, so concurrent
+   * requests cannot burst past the limit. Usable before a workspace exists.
+   * Returns null (no reservation, no IP counting) when search is not configured.
+   */
+  async reserveIp(input: {
+    ipHash: string;
+    query: string;
+    hint?: string;
+    workspaceId: WorkspaceId | null;
+  }): Promise<string | null> {
+    if (!this.isEnabled()) return null;
+    const id = await this.deps.log.reserve({
+      workspaceId: input.workspaceId,
       ipHash: input.ipHash,
       queryKey: queryKey(input.query, input.hint),
     });
+    const now = this.now();
+    const [hour, day] = await Promise.all([
+      this.deps.log.countByIpSince(input.ipHash, new Date(now.getTime() - HOUR_MS)),
+      this.deps.log.countByIpSince(input.ipHash, new Date(now.getTime() - DAY_MS)),
+    ]);
+    if (hour > MAX_PER_IP_HOUR || day > MAX_PER_IP_DAY) {
+      await this.failReservation(id);
+      throw new BusinessSearchRateLimitedError();
+    }
+    return id;
+  }
+
+  /**
+   * Starts a background search. Pass `reservationId` when the IP slot was already taken
+   * (guest bootstrap reserves before provisioning) so it is not reserved twice.
+   */
+  async start(
+    workspaceId: WorkspaceId,
+    input: { query: string; hint?: string; ipHash: string; reservationId?: string },
+  ): Promise<void> {
+    const provider = this.deps.provider;
     const setup = await this.deps.setup.load(workspaceId);
+    const previous = normalizeSearchState(setup.businessSearch, this.now());
+    if (!provider) {
+      await this.recordNotConfigured(workspaceId, setup, input, previous?.attempts ?? 0);
+      return;
+    }
+    if ((previous?.attempts ?? 0) >= MAX_PER_WORKSPACE) {
+      if (input.reservationId) await this.failReservation(input.reservationId);
+      throw new BusinessSearchRateLimitedError();
+    }
+
+    let reservationId: string;
+    if (input.reservationId) {
+      reservationId = input.reservationId;
+      await this.deps.log.attachWorkspace(reservationId, workspaceId);
+    } else {
+      const reserved = await this.reserveIp({ ...input, workspaceId });
+      if (!reserved) throw new Error('business search reservation unavailable');
+      reservationId = reserved;
+    }
+
     const startedAt = this.now().toISOString();
     const state: BusinessSearchState = {
       status: 'running',
       query: input.query,
       ...(input.hint ? { hint: input.hint } : {}),
       candidates: [],
-      attempts: (normalizeSearchState(setup.businessSearch, this.now())?.attempts ?? 0) + 1,
+      attempts: (previous?.attempts ?? 0) + 1,
       startedAt,
     };
     await this.deps.setup.save(workspaceId, { ...setup, businessSearch: state });
 
-    const run = this.run(workspaceId, input, startedAt, reservationId).catch(() => undefined);
+    const run = this.run(provider, workspaceId, input, startedAt, reservationId).catch(
+      () => undefined,
+    );
     this.runs.add(run);
     void run.finally(() => this.runs.delete(run));
   }
@@ -183,13 +215,52 @@ export class BusinessSearchService {
       payload: { candidateId, name: candidate.name },
     });
 
+    // Fire-and-forget like early discovery: the client polls discovery status.
     const primary = primaryAsset(candidate);
     if (primary) {
-      try {
-        await this.deps.discover(workspaceId, primary.url);
-      } catch {
-        // Discovery tracks its own status; selection must not fail because of it.
-      }
+      void this.deps
+        .discover(workspaceId, primary.url)
+        .catch((error: unknown) => this.warn('business candidate discovery failed', error));
+    }
+  }
+
+  /** Search disabled: no reservation, no IP counting, no attempt counted. */
+  private async recordNotConfigured(
+    workspaceId: WorkspaceId,
+    setup: WorkspaceSetupData,
+    input: { query: string; hint?: string },
+    attempts: number,
+  ): Promise<void> {
+    const now = this.now().toISOString();
+    await this.deps.setup.save(workspaceId, {
+      ...setup,
+      businessSearch: {
+        status: 'failed',
+        failure: 'not_configured',
+        query: input.query,
+        ...(input.hint ? { hint: input.hint } : {}),
+        candidates: [],
+        attempts,
+        startedAt: now,
+        finishedAt: now,
+      },
+    });
+    try {
+      await this.deps.emit({
+        type: EVENT_TYPES.SETUP_BUSINESS_SEARCH_COMPLETED,
+        workspaceId,
+        payload: { count: 0, provider: null, durationMs: 0, cached: false, failure: 'not_configured' },
+      });
+    } catch (error) {
+      this.warn('business search event emit failed', error);
+    }
+  }
+
+  private async failReservation(id: string): Promise<void> {
+    try {
+      await this.deps.log.complete(id, { status: 'failed' });
+    } catch (error) {
+      this.warn('business search log completion failed', error);
     }
   }
 
@@ -236,6 +307,7 @@ export class BusinessSearchService {
   }
 
   private async run(
+    provider: WebSearchProvider,
     workspaceId: WorkspaceId,
     input: { query: string; hint?: string; ipHash: string },
     startedAt: string,
@@ -248,19 +320,15 @@ export class BusinessSearchService {
     let cached = false;
 
     try {
-      if (!this.deps.provider) {
-        failure = 'not_configured';
+      const hit = await this.deps.log.findCached(
+        key,
+        new Date(this.now().getTime() - CACHE_TTL_MS),
+      );
+      if (hit) {
+        candidates = hit;
+        cached = true;
       } else {
-        const hit = await this.deps.log.findCached(
-          key,
-          new Date(this.now().getTime() - CACHE_TTL_MS),
-        );
-        if (hit) {
-          candidates = hit;
-          cached = true;
-        } else {
-          candidates = await this.withDeadline(this.searchOnce(this.deps.provider, workspaceId, input));
-        }
+        candidates = await this.withDeadline(this.searchOnce(provider, workspaceId, input));
       }
     } catch (error) {
       this.warn('business search failed', error);
@@ -273,7 +341,7 @@ export class BusinessSearchService {
 
     try {
       await this.deps.log.complete(reservationId, {
-        status: failure && failure !== 'not_configured' ? 'failed' : 'done',
+        status: failure ? 'failed' : 'done',
         // Cache hits and empty results are never cached.
         ...(failure || cached || candidates.length === 0 ? {} : { candidates }),
       });
@@ -291,7 +359,7 @@ export class BusinessSearchService {
         workspaceId,
         payload: {
           count: failure ? 0 : candidates.length,
-          provider: this.deps.provider?.name ?? null,
+          provider: provider.name,
           durationMs,
           cached,
           ...(failure ? { failure } : {}),
@@ -342,11 +410,12 @@ export class BusinessSearchService {
       const request = { ...prompt, timeoutMs: PROVIDER_TIMEOUT_MS };
       let result: WebSearchResult = await provider.search(request);
       let raw = parseCandidates(result.text);
-      if (raw.length === 0) {
+      // Retry only malformed output; a valid empty answer means "not found".
+      if (raw === null) {
         result = await provider.search(request);
         raw = parseCandidates(result.text);
       }
-      return validateCandidates(raw, { checkWebsite: this.deps.checkWebsite });
+      return validateCandidates(raw ?? [], { checkWebsite: this.deps.checkWebsite });
     };
   }
 

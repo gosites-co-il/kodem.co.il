@@ -2,7 +2,8 @@ import { createId, type BusinessCandidate, type WorkspaceId } from '@kodem/contr
 import { getPrismaClient } from './client';
 
 export interface BusinessSearchReservation {
-  workspaceId: WorkspaceId;
+  /** Null when a guest search reserves its IP slot before the workspace exists. */
+  workspaceId: WorkspaceId | null;
   ipHash: string;
   queryKey: string;
 }
@@ -30,6 +31,11 @@ export class BusinessSearchLogRepository {
       },
     });
     return id;
+  }
+
+  /** Links a reservation taken before provisioning to its new workspace. */
+  async attachWorkspace(id: string, workspaceId: WorkspaceId): Promise<void> {
+    await this.db.businessSearchLog.update({ where: { id }, data: { workspaceId } });
   }
 
   async complete(id: string, input: BusinessSearchCompletion): Promise<void> {

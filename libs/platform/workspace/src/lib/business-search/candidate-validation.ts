@@ -39,7 +39,10 @@ const BLOCKED_SEGMENTS = ['p', 'reel', 'posts', 'videos', 'explore', 'hashtag', 
 const PLATFORM_DOMAINS = [
   'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'google.com', 'linkedin.com',
   'x.com', 'twitter.com', 'youtube.com', 'linktr.ee', 'wolt.com', '10bis.co.il',
-  'wa.me', 'whatsapp.com',
+  'wa.me', 'whatsapp.com', 'g.page', 'goo.gl', 'maps.app.goo.gl', 'youtu.be', 't.me',
+  'tenbis.co.il',
+  // Business index / directory sites: a listing there is not the business's own website.
+  'b144.co.il', 'zap.co.il', 'easy.co.il', 'rest.co.il',
 ];
 
 const BLOCKED_PATHS = ['/p/', '/reel/', '/posts/', '/search', '/explore', '/hashtag/', '/watch'];
@@ -78,15 +81,18 @@ function isRawCandidate(value: unknown): value is RawCandidate {
   );
 }
 
-/** Parse the model reply into loosely typed candidates; [] on anything malformed. */
-export function parseCandidates(raw: string): RawCandidate[] {
+/**
+ * Parse the model reply into loosely typed candidates.
+ * Returns [] only for a valid empty answer ("not found") and null for malformed output.
+ */
+export function parseCandidates(raw: string): RawCandidate[] | null {
   const value = extractJson(raw);
   const list = Array.isArray(value)
     ? value
     : isRecord(value)
       ? value['candidates']
       : undefined;
-  if (!Array.isArray(list) || !list.every(isRawCandidate)) return [];
+  if (!Array.isArray(list) || !list.every(isRawCandidate)) return null;
   return list;
 }
 
@@ -131,7 +137,7 @@ function matchesType(type: BusinessAssetType, host: string, path: string): boole
     case 'wolt':
       return hostMatches(host, 'wolt.com');
     case 'tenbis':
-      return hostMatches(host, '10bis.co.il');
+      return hostMatches(host, '10bis.co.il') || hostMatches(host, 'tenbis.co.il');
   }
 }
 
@@ -245,7 +251,7 @@ export type DnsLookup = (
 const defaultLookup: DnsLookup = (host) => dnsLookup(host, { all: true });
 
 function isPrivateIPv4(ip: string): boolean {
-  const [a, b] = ip.split('.').map(Number);
+  const [a, b, c] = ip.split('.').map(Number);
   return (
     a === 0 ||
     a === 10 ||
@@ -253,7 +259,11 @@ function isPrivateIPv4(ip: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 IETF protocol assignments
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking
+    (a === 100 && b >= 64 && b <= 127) ||
+    // 224.0.0.0/4 multicast and 240.0.0.0/4 reserved (incl. broadcast).
+    a >= 224
   );
 }
 

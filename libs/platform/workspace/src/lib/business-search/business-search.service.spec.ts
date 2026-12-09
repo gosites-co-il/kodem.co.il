@@ -49,6 +49,7 @@ interface Harness {
     complete: jest.Mock;
     countByIpSince: jest.Mock;
     findCached: jest.Mock;
+    attachWorkspace: jest.Mock;
   };
   emit: jest.Mock;
   discover: jest.Mock;
@@ -70,6 +71,7 @@ function build(overrides: Partial<BusinessSearchDeps> = {}, initial: WorkspaceSe
     complete: jest.fn(async () => undefined),
     countByIpSince: jest.fn(async () => 0),
     findCached: jest.fn(async () => null),
+    attachWorkspace: jest.fn(async () => undefined),
   };
   const emit = jest.fn(async () => undefined);
   const discover = jest.fn(async () => undefined);
@@ -112,21 +114,57 @@ describe('primaryAsset', () => {
 });
 
 describe('BusinessSearchService', () => {
-  it('assertIpAllowed enforces hourly and daily ip limits without loading a workspace', async () => {
+  it('reserveIp reserves first and counts its own row against hourly and daily limits', async () => {
     const h = build();
-    await expect(h.service.assertIpAllowed(IP)).resolves.toBeUndefined();
+    const input = { ipHash: IP, query: 'Nola', workspaceId: null };
+    // Five rows in the hour including ours: the 5th search is allowed.
     h.log.countByIpSince.mockResolvedValue(5);
-    await expect(h.service.assertIpAllowed(IP)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    await expect(h.service.reserveIp(input)).resolves.toBe('bsl_1');
+    expect(h.log.reserve).toHaveBeenCalledWith({ workspaceId: null, ipHash: IP, queryKey: 'nola|' });
+    expect(h.log.complete).not.toHaveBeenCalled();
+
+    // Six rows including ours: rejected, and our reservation is closed as failed.
+    h.log.countByIpSince.mockResolvedValue(6);
+    await expect(h.service.reserveIp(input)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_1', { status: 'failed' });
+
+    h.log.complete.mockClear();
     h.log.countByIpSince.mockImplementation(async (_ip: string, since: Date) =>
-      Date.now() - since.getTime() > 3_600_000 + 1000 ? 20 : 0,
+      Date.now() - since.getTime() > 3_600_000 + 1000 ? 21 : 1,
     );
-    await expect(h.service.assertIpAllowed(IP)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    await expect(h.service.reserveIp(input)).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_1', { status: 'failed' });
+  });
+
+  it('concurrent reservations cannot burst past the hourly limit', async () => {
+    const h = build();
+    let rows = 0;
+    let n = 0;
+    h.log.reserve.mockImplementation(async () => {
+      rows++;
+      return `bsl_${++n}`;
+    });
+    h.log.countByIpSince.mockImplementation(async () => rows);
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => h.service.reserveIp({ ipHash: IP, query: 'x', workspaceId: null })),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled').length).toBeLessThanOrEqual(5);
   });
 
   it('rate limits the 6th search from one ip in an hour', async () => {
     const h = build();
+    h.log.countByIpSince.mockResolvedValue(6);
+    await expect(h.service.start(WS, { query: 'x', ipHash: IP })).rejects.toBeInstanceOf(
+      BusinessSearchRateLimitedError,
+    );
+    expect(h.setup.data.businessSearch).toBeUndefined();
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_1', { status: 'failed' });
+  });
+
+  it('rate limits the 21st search from one ip in a day', async () => {
+    const h = build();
     h.log.countByIpSince.mockImplementation(async (_ip: string, since: Date) =>
-      Date.now() - since.getTime() <= 3_600_000 + 1000 ? 5 : 5,
+      Date.now() - since.getTime() > 3_600_000 + 1000 ? 21 : 1,
     );
     await expect(h.service.start(WS, { query: 'x', ipHash: IP })).rejects.toBeInstanceOf(
       BusinessSearchRateLimitedError,
@@ -134,14 +172,26 @@ describe('BusinessSearchService', () => {
     expect(h.setup.data.businessSearch).toBeUndefined();
   });
 
-  it('rate limits the 21st search from one ip in a day', async () => {
+  it('uses a pre-taken reservation without reserving twice and attaches the workspace', async () => {
     const h = build();
-    h.log.countByIpSince.mockImplementation(async (_ip: string, since: Date) =>
-      Date.now() - since.getTime() > 3_600_000 + 1000 ? 20 : 0,
-    );
-    await expect(h.service.assertAllowed({ workspaceId: WS, ipHash: IP })).rejects.toBeInstanceOf(
-      BusinessSearchRateLimitedError,
-    );
+    await h.service.start(WS, { query: 'Nola', ipHash: IP, reservationId: 'bsl_guest' });
+    await h.service.whenIdle();
+    expect(h.log.reserve).not.toHaveBeenCalled();
+    expect(h.log.countByIpSince).not.toHaveBeenCalled();
+    expect(h.log.attachWorkspace).toHaveBeenCalledWith('bsl_guest', WS);
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_guest', expect.objectContaining({ status: 'done' }));
+  });
+
+  it('closes a pre-taken reservation when the workspace limit blocks the search', async () => {
+    const h = build({}, {
+      businessSearch: {
+        status: 'done', query: 'a', candidates: [], attempts: 3, startedAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    await expect(
+      h.service.start(WS, { query: 'x', ipHash: IP, reservationId: 'bsl_guest' }),
+    ).rejects.toBeInstanceOf(BusinessSearchRateLimitedError);
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_guest', { status: 'failed' });
   });
 
   it('rate limits the 4th search in one workspace', async () => {
@@ -235,13 +285,30 @@ describe('BusinessSearchService', () => {
     expect(h.setup.data.businessSearch?.candidates).toEqual([]);
   });
 
-  it('marks not_configured when provider is null', async () => {
-    const h = build({ provider: null });
+  it('does not retry a valid empty answer', async () => {
+    const h = build();
+    h.provider.search.mockResolvedValue({ text: '{"candidates":[]}', citations: [] });
+    await h.service.start(WS, { query: 'Nola', ipHash: IP });
+    await h.service.whenIdle();
+    expect(h.provider.search).toHaveBeenCalledTimes(1);
+    expect(h.setup.data.businessSearch?.status).toBe('done');
+    expect(h.setup.data.businessSearch?.candidates).toEqual([]);
+  });
+
+  it('marks not_configured when provider is null, without reserving or counting the ip', async () => {
+    const h = build({ provider: null }, {
+      businessSearch: { status: 'done', query: 'a', candidates: [], attempts: 3, startedAt: 'x' },
+    });
     expect(h.service.isEnabled()).toBe(false);
+    await expect(h.service.reserveIp({ ipHash: IP, query: 'Nola', workspaceId: null })).resolves.toBeNull();
     await h.service.start(WS, { query: 'Nola', ipHash: IP });
     await h.service.whenIdle();
     expect(h.setup.data.businessSearch?.status).toBe('failed');
     expect(h.setup.data.businessSearch?.failure).toBe('not_configured');
+    expect(h.setup.data.businessSearch?.attempts).toBe(3);
+    expect(h.log.reserve).not.toHaveBeenCalled();
+    expect(h.log.countByIpSince).not.toHaveBeenCalled();
+    expect(h.log.complete).not.toHaveBeenCalled();
   });
 
   it('drops the result when a newer search superseded the run', async () => {
@@ -322,6 +389,37 @@ describe('BusinessSearchService', () => {
     });
     await h.service.select(WS, 'c1');
     expect(h.discover).toHaveBeenCalledWith(WS, 'https://instagram.com/nola');
+  });
+
+  it('select returns without waiting for discovery', async () => {
+    const h = build({}, {
+      businessSearch: {
+        status: 'done', query: 'n', attempts: 1, startedAt: 'x',
+        candidates: [
+          candidate({ assets: [{ type: 'website', url: 'https://a.example.com', confidence: 'high' }] }),
+        ],
+      },
+    });
+    h.discover.mockImplementation(() => new Promise(() => undefined));
+    await expect(h.service.select(WS, 'c1')).resolves.toBeUndefined();
+    expect(h.discover).toHaveBeenCalledWith(WS, 'https://a.example.com');
+    expect(h.setup.data.businessSearch?.selectedCandidateId).toBe('c1');
+  });
+
+  it('select warns (and does not throw) when background discovery fails', async () => {
+    const warn = jest.fn();
+    const h = build({ warn }, {
+      businessSearch: {
+        status: 'done', query: 'n', attempts: 1, startedAt: 'x',
+        candidates: [
+          candidate({ assets: [{ type: 'website', url: 'https://a.example.com', confidence: 'high' }] }),
+        ],
+      },
+    });
+    h.discover.mockRejectedValue(new Error('nope'));
+    await expect(h.service.select(WS, 'c1')).resolves.toBeUndefined();
+    await new Promise((r) => setImmediate(r));
+    expect(warn).toHaveBeenCalledWith('business candidate discovery failed', expect.any(Error));
   });
 
   it('select does not throw when discover fails', async () => {

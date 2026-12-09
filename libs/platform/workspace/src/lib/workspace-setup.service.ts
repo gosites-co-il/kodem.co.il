@@ -471,7 +471,8 @@ export class WorkspaceSetupService {
 
     return createGuestByName<ProvisionedGuest>(
       {
-        assertIpAllowed: (ipHash) => this.businessSearch.assertIpAllowed(ipHash),
+        reserveIp: (ipHash, query) =>
+          this.businessSearch.reserveIp({ ipHash, query, workspaceId: null }),
         provision: async (name) => {
           const guest = await this.provisionGuest({
             name,

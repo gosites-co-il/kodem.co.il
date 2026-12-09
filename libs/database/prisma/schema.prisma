@@ -508,7 +508,8 @@ model AgentSettings {
 /// 24h result cache. The IP is stored only as a hash.
 model BusinessSearchLog {
   id          String   @id
-  workspaceId String
+  /// Null while a guest search is reserved before its workspace exists.
+  workspaceId String?
   ipHash      String
   queryKey    String
   /// "done" | "failed".
@@ -518,7 +519,7 @@ model BusinessSearchLog {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([ipHash, createdAt])
   @@index([queryKey, createdAt])

@@ -93,19 +93,25 @@ describe('validateCandidates', () => {
 });
 
 describe('parseCandidates', () => {
-  it('returns [] for prose', () => {
-    expect(parseCandidates('Sorry, I could not find anything.')).toEqual([]);
+  it('returns null for prose (malformed, worth a retry)', () => {
+    expect(parseCandidates('Sorry, I could not find anything.')).toBeNull();
+  });
+
+  it('returns [] for a valid empty answer (not found)', () => {
+    expect(parseCandidates('{"candidates":[]}')).toEqual([]);
+    expect(parseCandidates('[]')).toEqual([]);
   });
 
   it('reads fenced json', () => {
     const raw = '```json\n{"candidates":[{"name":"Cafe","city":"Haifa","assets":[{"type":"instagram","url":"https://instagram.com/c","confidence":"high"}]}]}\n```';
     const out = parseCandidates(raw);
     expect(out).toHaveLength(1);
-    expect(out[0].name).toBe('Cafe');
+    expect(out?.[0].name).toBe('Cafe');
   });
 
-  it('returns [] for a bad shape', () => {
-    expect(parseCandidates('{"candidates":"nope"}')).toEqual([]);
+  it('returns null for a bad shape', () => {
+    expect(parseCandidates('{"candidates":"nope"}')).toBeNull();
+    expect(parseCandidates('{"candidates":[{"name":5}]}')).toBeNull();
   });
 });
 
@@ -119,6 +125,14 @@ describe('validateCandidates hardening', () => {
   it('rejects a website on a platform host', async () => {
     expect(await one('website', 'https://instagram.com/cafe')).toHaveLength(0);
     expect(await one('website', 'https://wa.me/972500000000')).toHaveLength(0);
+  });
+  it.each([
+    'https://g.page/cafe', 'https://goo.gl/abc', 'https://maps.app.goo.gl/abc',
+    'https://youtu.be/abc', 'https://t.me/cafe', 'https://www.tenbis.co.il/cafe',
+    'https://www.b144.co.il/cafe', 'https://www.zap.co.il/cafe', 'https://easy.co.il/page/1',
+    'https://www.rest.co.il/cafe',
+  ])('rejects %s as a website', async (url) => {
+    expect(await one('website', url)).toHaveLength(0);
   });
   it('blocks google maps search', async () => {
     expect(await one('google_business', 'https://www.google.com/maps/search/cafe')).toHaveLength(0);
@@ -153,6 +167,16 @@ describe('validateCandidates hardening', () => {
 });
 
 describe('checkWebsiteReachable', () => {
+  it('still allows public neighbours of the new private ranges', async () => {
+    for (const address of ['198.20.0.1', '192.0.1.1', '223.255.255.1']) {
+      const m = { fn: jest.fn(async () => ({ status: 200 })) };
+      const lookup = async () => [{ address, family: 4 }];
+      expect(
+        await checkWebsiteReachable('https://a.co', m.fn as unknown as typeof fetch, lookup),
+      ).toBe(true);
+    }
+  });
+
   const pub = async () => [{ address: '93.184.216.34', family: 4 }];
   const mk = (status: number) => {
     const fn = jest.fn(async (_url: string, _init: RequestInit) => ({ status }));
@@ -189,6 +213,8 @@ describe('checkWebsiteReachable', () => {
   it.each([
     '127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254',
     '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1',
+    '198.18.0.1', '198.19.255.254', '192.0.0.8', '224.0.0.1', '239.255.255.250',
+    '240.0.0.1', '255.255.255.255',
   ])('rejects hosts resolving to %s', async (address) => {
     const m = mk(200);
     const lookup = async () => [

@@ -22,8 +22,13 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const globalPrefix = 'api';
   app.setGlobalPrefix(globalPrefix);
-  // Trust only private-network hops so req.ip is the real client, not the app container behind the /api rewrite.
-  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback, linklocal, uniquelocal');
+  // Trust only private-network hops so req.ip is the real client, not the app container behind
+  // the /api rewrite or the Azure Container Apps ingress. ACA environments can address those hops
+  // from the CGNAT range (100.64.0.0/10), which Express does not count as 'uniquelocal'.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set('trust proxy', 'loopback, linklocal, uniquelocal, 100.64.0.0/10');
 
   const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
   const marketingUrl =

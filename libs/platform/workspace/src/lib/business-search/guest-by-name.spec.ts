@@ -12,8 +12,9 @@ const WS = 'ws_1' as WorkspaceId;
 function build(overrides: Partial<GuestByNameDeps<string>> = {}) {
   const calls: string[] = [];
   const deps: GuestByNameDeps<string> = {
-    assertIpAllowed: jest.fn(async () => {
-      calls.push('assert');
+    reserveIp: jest.fn(async () => {
+      calls.push('reserve');
+      return 'bsl_1';
     }),
     provision: jest.fn(async () => {
       calls.push('provision');
@@ -49,18 +50,29 @@ describe('normalizeGuestBusinessName', () => {
 });
 
 describe('createGuestByName', () => {
-  it('checks the ip limit before creating anything, then starts the search', async () => {
+  it('reserves the ip slot before creating anything and hands the reservation to the search', async () => {
     const { deps, calls } = build();
     const result = await createGuestByName(deps, { businessName: ' סושי ביי ', ipHash: 'h' });
     expect(result).toBe('guest');
-    expect(calls).toEqual(['assert', 'provision', 'start']);
+    expect(calls).toEqual(['reserve', 'provision', 'start']);
+    expect(deps.reserveIp).toHaveBeenCalledWith('h', 'סושי ביי');
     expect(deps.provision).toHaveBeenCalledWith('סושי ביי');
-    expect(deps.startSearch).toHaveBeenCalledWith(WS, { query: 'סושי ביי', ipHash: 'h' });
+    expect(deps.startSearch).toHaveBeenCalledWith(WS, {
+      query: 'סושי ביי',
+      ipHash: 'h',
+      reservationId: 'bsl_1',
+    });
+  });
+
+  it('starts without a reservation when search is not configured', async () => {
+    const { deps } = build({ reserveIp: jest.fn(async () => null) });
+    await createGuestByName(deps, { businessName: 'x', ipHash: 'h' });
+    expect(deps.startSearch).toHaveBeenCalledWith(WS, { query: 'x', ipHash: 'h' });
   });
 
   it('creates no workspace when the ip is rate limited', async () => {
     const { deps } = build({
-      assertIpAllowed: jest.fn(async () => {
+      reserveIp: jest.fn(async (): Promise<string | null> => {
         throw new BusinessSearchRateLimitedError();
       }),
     });
@@ -94,6 +106,6 @@ describe('createGuestByName', () => {
     const { deps } = build();
     await expect(createGuestByName(deps, { businessName: '  ', ipHash: 'h' })).rejects.toThrow();
     await expect(createGuestByName(deps, { businessName: 'x' })).rejects.toThrow();
-    expect(deps.assertIpAllowed).not.toHaveBeenCalled();
+    expect(deps.reserveIp).not.toHaveBeenCalled();
   });
 });
