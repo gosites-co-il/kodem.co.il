@@ -394,21 +394,18 @@ function BusinessDiscoveryForm({
 
     setContinuing(true);
     try {
-      // No website yet: let a confirmed asset seed discovery (best effort).
-      // Fire-and-forget: discovery runs server-side; the next screen polls its status.
+      // No website yet: a confirmed asset seeds discovery. It is sent as websiteUrl and
+      // advanceStep starts discovery from it, so there is no separate (racing) discover call.
       const seed = websiteUrl.trim()
         ? undefined
         : confirmedMedium.find((asset) =>
             DISCOVERABLE_ASSET_TYPES.includes(asset.type),
           );
-      if (seed) {
-        void api.discoverWebsite(seed.url).catch(() => undefined);
-      }
 
       await advance('business_discovery', {
         business: {
           name: name.trim(),
-          // discoverWebsite stores the seed as websiteUrl; don't blank it here.
+          // The seed becomes websiteUrl; advanceStep discovers from it.
           websiteUrl: websiteUrl.trim() || seed?.url || '',
           socials: cleanedSocials,
           extraAssets: [...highExtraAssets, ...confirmedMedium],
