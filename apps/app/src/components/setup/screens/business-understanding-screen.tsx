@@ -7,6 +7,7 @@ import { Check, Globe, Loader2 } from 'lucide-react';
 import { Progress } from '@kodem/design-system/components/ui/progress';
 import { Skeleton } from '@kodem/design-system/components/ui/skeleton';
 import type {
+  BusinessKnowledge,
   BusinessProfileDraft,
   BusinessReportDraft,
   DiscoveredBusinessInfo,
@@ -14,6 +15,8 @@ import type {
   EarlyDiscoverySourceId,
   SetupSocialChannel,
 } from '@kodem/contracts';
+import { parseBusinessKnowledge } from '@kodem/contracts';
+import { KnowledgeReview } from '../knowledge/knowledge-review';
 import { cn } from '@kodem/design-system/lib/utils';
 import {
   SetupNavButtons,
@@ -144,6 +147,9 @@ export function BusinessUnderstandingScreen({
   const [profileDraft, setProfileDraft] = useState<BusinessProfileDraft | null>(
     state.setup.confirmedProfile ?? null,
   );
+  const [knowledge, setKnowledge] = useState<BusinessKnowledge>(() =>
+    parseBusinessKnowledge(report?.knowledge),
+  );
   const [retrying, setRetrying] = useState(false);
   const [logoBroken, setLogoBroken] = useState(false);
 
@@ -171,6 +177,7 @@ export function BusinessUnderstandingScreen({
   useEffect(() => {
     setDraft(state.setup.businessReport ?? null);
     setProfileDraft(state.setup.confirmedProfile ?? null);
+    setKnowledge(parseBusinessKnowledge(state.setup.businessReport?.knowledge));
   }, [state.setup.businessReport, state.setup.confirmedProfile]);
 
   useEffect(() => {
@@ -278,7 +285,9 @@ export function BusinessUnderstandingScreen({
 
   function confirmAndContinue() {
     void advance('business_understanding', {
-      businessReport: draft ?? undefined,
+      // The owner's confirmations and answers travel with the report; the
+      // server parses and merges them into the profile knowledge.
+      businessReport: draft ? { ...draft, knowledge } : undefined,
       confirmedProfile: buildProfileDraft(),
     });
   }
@@ -345,12 +354,16 @@ export function BusinessUnderstandingScreen({
         ) : null}
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            {running ? 'אוספים נתוני עסק' : 'נתוני העסק'}
+            {running
+              ? 'אוספים נתוני עסק'
+              : businessName
+                ? `הנה מה שמצאנו על ${businessName}`
+                : 'הנה מה שמצאנו על העסק שלך'}
           </h1>
           <p className="text-sm text-muted-foreground">
             {running
               ? 'תצוגה ראשונית מהאתר ומהרשתות — מתעדכנת בזמן אמת.'
-              : 'סיכום הגילוי הראשוני. אשרו והמשיכו.'}
+              : 'זה מה שהסוכן שלך ידע לספר ללקוחות. אשרו, תקנו והשלימו.'}
           </p>
         </div>
       </header>
@@ -469,6 +482,12 @@ export function BusinessUnderstandingScreen({
               <p className="text-xs text-muted-foreground">לא נמצאו רשתות</p>
             )}
           </div>
+
+          <KnowledgeReview
+            knowledge={knowledge}
+            onChange={setKnowledge}
+            disabled={isSubmitting}
+          />
         </div>
       )}
 

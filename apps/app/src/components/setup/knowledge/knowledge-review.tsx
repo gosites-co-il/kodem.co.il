@@ -1,0 +1,504 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import { Check, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import type {
+  BusinessKnowledge,
+  FaqItem,
+  KnowledgeTopic,
+  KnowledgeValue,
+  PolicyItem,
+  PolicyKind,
+  PriceItem,
+} from '@kodem/contracts';
+import {
+  ANSWERABLE_TOPICS,
+  answerGap,
+  confirmValue,
+  formatPrice,
+  knowledgeCoverage,
+  knowledgeGaps,
+  ownerValue,
+  parsePriceText,
+} from '@kodem/workspace/bkm';
+import { Input } from '@kodem/design-system/components/ui/input';
+import { Textarea } from '@kodem/design-system/components/ui/textarea';
+import { Progress } from '@kodem/design-system/components/ui/progress';
+import { cn } from '@kodem/design-system/lib/utils';
+
+// ---------------------------------------------------------------------------
+// Copy
+// ---------------------------------------------------------------------------
+
+const SOURCE_LABEL: Record<KnowledgeValue<unknown>['source'], string> = {
+  user: 'אישרת',
+  google_business: 'Google Business',
+  schema_org: 'מהאתר',
+  website: 'מהאתר',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  ai: 'הערכת AI',
+};
+
+const POLICY_LABEL: Record<PolicyKind, string> = {
+  shipping: 'משלוחים',
+  returns: 'החזרות',
+  cancellation: 'ביטולים',
+  warranty: 'אחריות',
+  payment: 'תשלום',
+  booking: 'הזמנות',
+  other: 'מדיניות',
+};
+
+const GAP_QUESTIONS: Partial<Record<KnowledgeTopic, { question: string; placeholder: string }>> = {
+  openingHours: { question: 'מה שעות הפעילות?', placeholder: 'א׳–ה׳ 09:00–18:00, ו׳ 09:00–13:00' },
+  pricing: { question: 'בערך כמה עולים השירותים?', placeholder: '150–300 ₪ לטיפול' },
+  serviceAreas: { question: 'לאילו אזורים אתם מגיעים או משרתים?', placeholder: 'תל אביב, רמת גן, גבעתיים' },
+  paymentMethods: { question: 'איך אפשר לשלם?', placeholder: 'אשראי, ביט, מזומן' },
+  policies: { question: 'יש מדיניות ביטולים, החזרות או משלוחים שלקוחות שואלים עליה?', placeholder: 'ביטול עד 24 שעות לפני ללא חיוב' },
+  targetAudience: { question: 'מי הלקוחות שלכם?', placeholder: 'משפחות צעירות באזור המרכז' },
+  advantages: { question: 'מה מייחד אתכם מהמתחרים?', placeholder: 'יחס אישי, זמינות בערבים' },
+  tone: { question: 'איך הסוכן צריך לדבר עם לקוחות?', placeholder: 'חם ואישי, בגוף ראשון רבים' },
+};
+
+const MAX_GAP_QUESTIONS = 4;
+
+// ---------------------------------------------------------------------------
+// Item row: value + source + confirm / edit / remove
+// ---------------------------------------------------------------------------
+
+type EditField = { key: string; label: string; value: string; multiline?: boolean; dir?: 'ltr' };
+
+function ItemRow({
+  meta,
+  children,
+  fields,
+  onSave,
+  onConfirm,
+  onRemove,
+  disabled,
+}: {
+  meta: KnowledgeValue<unknown>;
+  children: ReactNode;
+  fields: EditField[];
+  onSave: (values: Record<string, string>) => void;
+  onConfirm: () => void;
+  onRemove?: () => void;
+  disabled?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+
+  function startEdit() {
+    setValues(Object.fromEntries(fields.map((f) => [f.key, f.value])));
+    setEditing(true);
+  }
+
+  if (editing) {
+    return (
+      <li className="space-y-2 rounded-lg border bg-muted/30 p-2.5">
+        {fields.map((field) => {
+          const common = {
+            value: values[field.key] ?? '',
+            'aria-label': field.label,
+            placeholder: field.label,
+            dir: field.dir,
+            onChange: (e: { target: { value: string } }) =>
+              setValues((v) => ({ ...v, [field.key]: e.target.value })),
+          };
+          return field.multiline ? (
+            <Textarea key={field.key} rows={3} className="text-sm" {...common} />
+          ) : (
+            <Input key={field.key} className="h-9 text-sm" {...common} />
+          );
+        })}
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground"
+            onClick={() => {
+              onSave(values);
+              setEditing(false);
+            }}
+          >
+            <Check className="size-3.5" aria-hidden />
+            שמירה
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
+            onClick={() => setEditing(false)}
+          >
+            <X className="size-3.5" aria-hidden />
+            ביטול
+          </button>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li className="group flex items-start gap-2 rounded-lg px-1 py-1.5">
+      <div className="min-w-0 flex-1 text-sm leading-relaxed">{children}</div>
+      <span
+        className={cn(
+          'mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium',
+          meta.verified
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            : meta.source === 'ai'
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
+              : 'border-border text-muted-foreground',
+        )}
+      >
+        {meta.verified ? 'אישרת' : SOURCE_LABEL[meta.source]}
+      </span>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {!meta.verified ? (
+          <IconButton label="אישור" onClick={onConfirm} disabled={disabled}>
+            <Check className="size-3.5" />
+          </IconButton>
+        ) : null}
+        <IconButton label="עריכה" onClick={startEdit} disabled={disabled}>
+          <Pencil className="size-3.5" />
+        </IconButton>
+        {onRemove ? (
+          <IconButton label="הסרה" onClick={onRemove} disabled={disabled}>
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}
+
+function Section({ title, children, empty }: { title: string; children: ReactNode; empty?: boolean }) {
+  if (empty) return null;
+  return (
+    <section className="space-y-1 rounded-xl border bg-card p-3">
+      <h3 className="px-1 text-xs font-semibold text-muted-foreground">{title}</h3>
+      <ul className="divide-y divide-border/60">{children}</ul>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// List helpers
+// ---------------------------------------------------------------------------
+
+type ListKey = 'serviceAreas' | 'pricing' | 'faqs' | 'policies' | 'advantages' | 'paymentMethods';
+
+function replaceAt<T>(list: T[], index: number, next: T): T[] {
+  return list.map((item, i) => (i === index ? next : item));
+}
+
+function removeAt<T>(list: T[], index: number): T[] {
+  return list.filter((_, i) => i !== index);
+}
+
+// ---------------------------------------------------------------------------
+// Review
+// ---------------------------------------------------------------------------
+
+export function KnowledgeReview({
+  knowledge,
+  onChange,
+  disabled,
+}: {
+  knowledge: BusinessKnowledge;
+  onChange: (next: BusinessKnowledge) => void;
+  disabled?: boolean;
+}) {
+  const coverage = Math.round(knowledgeCoverage(knowledge) * 100);
+  const gaps = useMemo(
+    () =>
+      knowledgeGaps(knowledge)
+        .filter((topic) => ANSWERABLE_TOPICS.includes(topic) && GAP_QUESTIONS[topic])
+        .slice(0, MAX_GAP_QUESTIONS),
+    [knowledge],
+  );
+
+  function setList<K extends ListKey>(key: K, list: BusinessKnowledge[K]) {
+    onChange({ ...knowledge, [key]: list });
+  }
+
+  function stringRows(key: 'serviceAreas' | 'advantages' | 'paymentMethods', label: string) {
+    return knowledge[key].map((item, i) => (
+      <ItemRow
+        key={`${key}-${i}`}
+        meta={item}
+        disabled={disabled}
+        fields={[{ key: 'value', label, value: item.value }]}
+        onConfirm={() => setList(key, replaceAt(knowledge[key], i, confirmValue(item)))}
+        onSave={(v) => v['value']?.trim() && setList(key, replaceAt(knowledge[key], i, ownerValue(v['value'].trim())))}
+        onRemove={() => setList(key, removeAt(knowledge[key], i))}
+      >
+        {item.value}
+      </ItemRow>
+    ));
+  }
+
+  const hours = knowledge.openingHours;
+  const priceRange = knowledge.priceRange;
+  const hasWhenWhere = Boolean(hours) || knowledge.serviceAreas.length > 0;
+  const hasOffer =
+    knowledge.pricing.length > 0 || Boolean(priceRange) || knowledge.paymentMethods.length > 0;
+  const hasVoice =
+    Boolean(knowledge.targetAudience) || knowledge.advantages.length > 0 || Boolean(knowledge.tone);
+
+  return (
+    <div className="space-y-3 text-start">
+      <div className="space-y-1.5 rounded-xl border bg-primary/5 p-3">
+        <div className="flex items-center justify-between gap-3 text-sm">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <Sparkles className="size-4 text-primary" aria-hidden />
+            הסוכן שלך כבר יודע לענות על {coverage}% מהשאלות הנפוצות
+          </span>
+          <span className="tabular-nums text-muted-foreground">{coverage}%</span>
+        </div>
+        <Progress value={coverage} className="h-1.5" dir="ltr" aria-label={`כיסוי ידע ${coverage}%`} />
+        <p className="text-xs text-muted-foreground">
+          אשרו מה שנכון, תקנו מה שלא, וענו על השאלות למטה כדי שהסוכן ידע יותר.
+        </p>
+      </div>
+
+      <Section title="מתי ואיפה" empty={!hasWhenWhere}>
+        {hours ? (
+          <ItemRow
+            meta={hours}
+            disabled={disabled}
+            fields={[{ key: 'text', label: 'שעות פעילות', value: hours.value.text }]}
+            onConfirm={() => onChange({ ...knowledge, openingHours: confirmValue(hours) })}
+            onSave={(v) =>
+              v['text']?.trim() && onChange({ ...knowledge, openingHours: ownerValue({ text: v['text'].trim() }) })
+            }
+            onRemove={() => onChange({ ...knowledge, openingHours: undefined })}
+          >
+            <span className="font-medium">שעות: </span>
+            {hours.value.text}
+          </ItemRow>
+        ) : null}
+        {stringRows('serviceAreas', 'אזור שירות')}
+      </Section>
+
+      <Section title="מה אתם מוכרים ובכמה" empty={!hasOffer}>
+        {knowledge.pricing.map((item, i) => (
+          <ItemRow
+            key={`price-${i}`}
+            meta={item}
+            disabled={disabled}
+            fields={[
+              { key: 'item', label: 'שירות או מוצר', value: item.value.item },
+              { key: 'price', label: 'מחיר', value: formatPrice(item.value), dir: 'ltr' },
+            ]}
+            onConfirm={() => setList('pricing', replaceAt(knowledge.pricing, i, confirmValue(item)))}
+            onSave={(v) => {
+              const name = v['item']?.trim();
+              if (!name) return;
+              const next: PriceItem = {
+                item: name,
+                currency: item.value.currency,
+                ...(parsePriceText(v['price'] ?? '') ?? {}),
+              };
+              setList('pricing', replaceAt(knowledge.pricing, i, ownerValue(next)));
+            }}
+            onRemove={() => setList('pricing', removeAt(knowledge.pricing, i))}
+          >
+            {item.value.item}
+            {formatPrice(item.value) ? (
+              <span className="ms-2 font-semibold tabular-nums" dir="ltr">
+                {formatPrice(item.value)}
+              </span>
+            ) : null}
+          </ItemRow>
+        ))}
+        {priceRange ? (
+          <ItemRow
+            meta={priceRange}
+            disabled={disabled}
+            fields={[{ key: 'value', label: 'טווח מחירים', value: priceRange.value }]}
+            onConfirm={() => onChange({ ...knowledge, priceRange: confirmValue(priceRange) })}
+            onSave={(v) => v['value']?.trim() && onChange({ ...knowledge, priceRange: ownerValue(v['value'].trim()) })}
+            onRemove={() => onChange({ ...knowledge, priceRange: undefined })}
+          >
+            <span className="font-medium">טווח מחירים: </span>
+            {priceRange.value}
+          </ItemRow>
+        ) : null}
+        {stringRows('paymentMethods', 'אמצעי תשלום')}
+      </Section>
+
+      <Section title="שאלות נפוצות" empty={knowledge.faqs.length === 0}>
+        {knowledge.faqs.map((item, i) => (
+          <ItemRow
+            key={`faq-${i}`}
+            meta={item}
+            disabled={disabled}
+            fields={[
+              { key: 'question', label: 'שאלה', value: item.value.question },
+              { key: 'answer', label: 'תשובה', value: item.value.answer, multiline: true },
+            ]}
+            onConfirm={() => setList('faqs', replaceAt(knowledge.faqs, i, confirmValue(item)))}
+            onSave={(v) => {
+              const next: FaqItem = { question: v['question']?.trim() ?? '', answer: v['answer']?.trim() ?? '' };
+              if (next.question && next.answer) setList('faqs', replaceAt(knowledge.faqs, i, ownerValue(next)));
+            }}
+            onRemove={() => setList('faqs', removeAt(knowledge.faqs, i))}
+          >
+            <p className="font-medium">{item.value.question}</p>
+            <p className="text-muted-foreground">{item.value.answer}</p>
+          </ItemRow>
+        ))}
+      </Section>
+
+      <Section title="מדיניות" empty={knowledge.policies.length === 0}>
+        {knowledge.policies.map((item, i) => (
+          <ItemRow
+            key={`policy-${i}`}
+            meta={item}
+            disabled={disabled}
+            fields={[{ key: 'text', label: POLICY_LABEL[item.value.kind], value: item.value.text, multiline: true }]}
+            onConfirm={() => setList('policies', replaceAt(knowledge.policies, i, confirmValue(item)))}
+            onSave={(v) => {
+              const text = v['text']?.trim();
+              if (!text) return;
+              const next: PolicyItem = { kind: item.value.kind, text };
+              setList('policies', replaceAt(knowledge.policies, i, ownerValue(next)));
+            }}
+            onRemove={() => setList('policies', removeAt(knowledge.policies, i))}
+          >
+            <span className="font-medium">{POLICY_LABEL[item.value.kind]}: </span>
+            <span className="line-clamp-3">{item.value.text}</span>
+          </ItemRow>
+        ))}
+      </Section>
+
+      <Section title="למי אתם מדברים ואיך" empty={!hasVoice}>
+        {knowledge.targetAudience ? (
+          <ItemRow
+            meta={knowledge.targetAudience}
+            disabled={disabled}
+            fields={[{ key: 'value', label: 'קהל יעד', value: knowledge.targetAudience.value, multiline: true }]}
+            onConfirm={() =>
+              knowledge.targetAudience &&
+              onChange({ ...knowledge, targetAudience: confirmValue(knowledge.targetAudience) })
+            }
+            onSave={(v) => v['value']?.trim() && onChange({ ...knowledge, targetAudience: ownerValue(v['value'].trim()) })}
+            onRemove={() => onChange({ ...knowledge, targetAudience: undefined })}
+          >
+            <span className="font-medium">קהל יעד: </span>
+            {knowledge.targetAudience.value}
+          </ItemRow>
+        ) : null}
+        {stringRows('advantages', 'יתרון')}
+        {knowledge.tone ? (
+          <ItemRow
+            meta={knowledge.tone}
+            disabled={disabled}
+            fields={[{ key: 'value', label: 'טון דיבור', value: knowledge.tone.value }]}
+            onConfirm={() => knowledge.tone && onChange({ ...knowledge, tone: confirmValue(knowledge.tone) })}
+            onSave={(v) => v['value']?.trim() && onChange({ ...knowledge, tone: ownerValue(v['value'].trim()) })}
+            onRemove={() => onChange({ ...knowledge, tone: undefined })}
+          >
+            <span className="font-medium">טון: </span>
+            {knowledge.tone.value}
+          </ItemRow>
+        ) : null}
+      </Section>
+
+      {gaps.length > 0 ? (
+        <GapQuestions
+          gaps={gaps}
+          disabled={disabled}
+          onAnswer={(topic, answer) => onChange(answerGap(knowledge, topic, answer))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function GapQuestions({
+  gaps,
+  onAnswer,
+  disabled,
+}: {
+  gaps: KnowledgeTopic[];
+  onAnswer: (topic: KnowledgeTopic, answer: string) => void;
+  disabled?: boolean;
+}) {
+  const [answers, setAnswers] = useState<Partial<Record<KnowledgeTopic, string>>>({});
+
+  return (
+    <section className="space-y-2.5 rounded-xl border border-dashed p-3">
+      <div>
+        <h3 className="text-sm font-semibold">כמה שאלות קצרות כדי שהסוכן יכיר אתכם טוב יותר</h3>
+        <p className="text-xs text-muted-foreground">אפשר לדלג. כל תשובה נכנסת מיד לידע של הסוכן.</p>
+      </div>
+      {gaps.map((topic) => {
+        const copy = GAP_QUESTIONS[topic];
+        if (!copy) return null;
+        const value = answers[topic] ?? '';
+        const submit = () => {
+          if (!value.trim()) return;
+          onAnswer(topic, value);
+          setAnswers((a) => ({ ...a, [topic]: '' }));
+        };
+        return (
+          <form
+            key={topic}
+            className="space-y-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <label htmlFor={`gap-${topic}`} className="text-sm font-medium">
+              {copy.question}
+            </label>
+            <div className="flex gap-1.5">
+              <Input
+                id={`gap-${topic}`}
+                className="h-9 text-sm"
+                placeholder={copy.placeholder}
+                value={value}
+                disabled={disabled}
+                onChange={(e) => setAnswers((a) => ({ ...a, [topic]: e.target.value }))}
+              />
+              <button
+                type="submit"
+                disabled={disabled || !value.trim()}
+                className="shrink-0 rounded-md border px-3 text-xs font-semibold transition-colors hover:bg-muted disabled:opacity-50"
+              >
+                הוספה
+              </button>
+            </div>
+          </form>
+        );
+      })}
+    </section>
+  );
+}
