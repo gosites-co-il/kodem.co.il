@@ -40,6 +40,50 @@ export interface RegisterInput {
   password: string;
   /** Required TERMS + PRIVACY acceptances for the current published versions. */
   legalConsents: LegalConsentAcceptanceInput[];
+  /**
+   * Why this account is being created. When present, registration joins that
+   * workspace instead of creating a default "<name>'s Workspace".
+   */
+  intent?: SignupIntent;
+}
+
+/**
+ * Workspace the new account should land in, known at signup time.
+ * - `guest_claim`: take over the guest workspace from the marketing discovery funnel.
+ * - `invite`: join the workspace behind a pending invite token.
+ */
+export type SignupIntent =
+  | { kind: 'guest_claim'; workspaceId: WorkspaceId; claimSecret: string }
+  | { kind: 'invite'; token: string };
+
+/** Validate an untrusted request body field into a SignupIntent (or undefined). */
+export function parseSignupIntent(raw: unknown): SignupIntent | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as Record<string, unknown>;
+  if (value['kind'] === 'guest_claim') {
+    const workspaceId = value['workspaceId'];
+    const claimSecret = value['claimSecret'];
+    if (
+      typeof workspaceId === 'string' &&
+      workspaceId.trim() &&
+      typeof claimSecret === 'string' &&
+      claimSecret.trim()
+    ) {
+      return {
+        kind: 'guest_claim',
+        workspaceId: workspaceId.trim() as WorkspaceId,
+        claimSecret: claimSecret.trim(),
+      };
+    }
+    return undefined;
+  }
+  if (value['kind'] === 'invite') {
+    const token = value['token'];
+    if (typeof token === 'string' && token.trim()) {
+      return { kind: 'invite', token: token.trim() };
+    }
+  }
+  return undefined;
 }
 
 export interface LoginInput {

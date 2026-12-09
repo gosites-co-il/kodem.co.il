@@ -17,8 +17,10 @@ import {
 } from '@kodem/platform/legal';
 import { LegalConsentService } from '@kodem/platform/legal/consent';
 import {
+  createSignupWorkspaceService,
   WorkspaceResolver,
   ResolvedWorkspace,
+  SignupWorkspaceService,
   WorkspaceService,
 } from '@kodem/platform/workspace';
 import { JwtService } from '../jwt/jwt.service';
@@ -54,22 +56,33 @@ export class AuthService {
   private readonly resetLimiter = new RateLimitService(5, 15 * 60 * 1000);
   private readonly verifyLimiter = new RateLimitService(5, 15 * 60 * 1000);
   private readonly jwtService: JwtService;
+  private readonly signupWorkspace: SignupWorkspaceService;
 
-  constructor(jwtService: JwtService) {
+  constructor(
+    jwtService: JwtService,
+    deps: { signupWorkspace?: SignupWorkspaceService } = {},
+  ) {
     this.jwtService = jwtService;
+    this.signupWorkspace =
+      deps.signupWorkspace ?? createSignupWorkspaceService();
   }
 
   async register(
     input: RegisterInput,
     context: RegisterContext = {},
-  ): Promise<AuthResult & { refreshToken: string }> {
+  ): Promise<
+    AuthResult & { refreshToken: string; signupIntentApplied: boolean }
+  > {
     const consentCheck = validateSignupConsents(input.legalConsents);
     if (consentCheck.ok === false) {
       throw new Error(consentCheck.message);
     }
 
     const user = await this.userService.createWithPassword(input);
-    const resolved = await this.workspaceResolver.resolveForUser(user);
+    // A guest-claim / invite signup joins that workspace instead of also
+    // creating an empty default one.
+    const { appliedIntent, ...resolved } =
+      await this.signupWorkspace.resolveForNewUser(user, input.intent);
 
     await this.legalConsent.recordSignupConsents({
       userId: user.id,
@@ -84,7 +97,8 @@ export class AuthService {
 
     await this.sendEmailVerification(user);
     await this.notifyAdminOfSignup(user, 'password');
-    return this.issueSession(user, resolved);
+    const session = await this.issueSession(user, resolved);
+    return { ...session, signupIntentApplied: appliedIntent !== null };
   }
 
   /** Audit + prod email alert when a brand-new account is created. */

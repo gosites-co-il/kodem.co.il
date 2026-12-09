@@ -8,7 +8,7 @@ import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { api, isApiError } from '../../lib/api';
 import { claimGuestWorkspaceIfPending } from '../../lib/auth/claim-guest';
-import { clearGuestClaim } from '../../lib/auth/guest-claim';
+import { clearGuestClaim, readGuestClaim } from '../../lib/auth/guest-claim';
 import { clearGuestReturnTo } from '../../lib/auth/guest-return';
 import { completeAuthFlow } from '../../lib/auth/session';
 import { ROUTES } from '../../lib/constants';
@@ -21,6 +21,17 @@ import {
   storePendingSignupConsent,
   useSignupLegalConsent,
 } from './signup-legal-consent';
+
+/** `/invite/<token>` (as set by the invite page's "create account" link) → token. */
+function inviteTokenFromNext(next: string | null): string | null {
+  const match = next?.match(/^\/invite\/([^/?#]+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
 
 export function RegisterForm() {
   const router = useRouter();
@@ -47,15 +58,35 @@ export function RegisterForm() {
     setIsSubmitting(true);
 
     try {
+      // Tell the API which workspace this signup belongs to, so it joins that
+      // one instead of also creating an empty default workspace.
+      const pendingGuestClaim = readGuestClaim();
+      const inviteToken = inviteTokenFromNext(nextParam);
+      const intent = pendingGuestClaim
+        ? { kind: 'guest_claim' as const, ...pendingGuestClaim }
+        : inviteToken
+          ? { kind: 'invite' as const, token: inviteToken }
+          : undefined;
+
       const result = await api.register({
         email,
         name,
         password,
         legalConsents: consents,
+        intent,
       });
-      const claimed = await claimGuestWorkspaceIfPending();
+      // The server already applied (or rejected) the guest claim; a retry
+      // with the same secret cannot succeed, so just drop it.
+      if (pendingGuestClaim) clearGuestClaim();
+      const claimed = pendingGuestClaim
+        ? null
+        : await claimGuestWorkspaceIfPending();
       const session = claimed ?? result;
-      const nextRoute = await completeAuthFlow(session, { next: nextParam });
+      const next =
+        intent?.kind === 'invite' && result.signupIntentApplied
+          ? ROUTES.entry
+          : nextParam;
+      const nextRoute = await completeAuthFlow(session, { next });
       setSession({
         user: session.user,
         workspace: session.workspace,

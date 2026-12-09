@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { OAuthProfile } from '@kodem/contracts';
+import { OAuthProfile, parseSignupIntent } from '@kodem/contracts';
 import type { RegisterInput } from '@kodem/contracts';
 import { ApiAuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -37,6 +37,8 @@ export class AuthController {
       name: string;
       password: string;
       legalConsents?: Array<{ document: string; version: string }>;
+      /** Optional guest-claim / invite intent; see SignupIntent. */
+      intent?: unknown;
     },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -51,6 +53,7 @@ export class AuthController {
           name: body.name,
           password: body.password,
           legalConsents: (body.legalConsents ?? []) as RegisterInput['legalConsents'],
+          intent: parseSignupIntent(body.intent),
         },
         {
           ip: req.ip ?? req.headers['x-forwarded-for']?.toString(),

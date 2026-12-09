@@ -11,3 +11,5 @@ export * from './lib/setup-progress.service';
 export * from './lib/profile-merge';
 export * from './lib/profile-record';
 export * from './lib/business-profile-sync.service';
+export * from './lib/signup-workspace.service';
+export * from './lib/signup-workspace.factory';

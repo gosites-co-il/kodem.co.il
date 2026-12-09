@@ -215,11 +215,17 @@ export const api = {
     name: string;
     password: string;
     legalConsents: Array<{ document: string; version: string }>;
+    intent?:
+      | { kind: 'guest_claim'; workspaceId: string; claimSecret: string }
+      | { kind: 'invite'; token: string };
   }) {
-    return request<AuthResult>('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }).then(persistAuthTokens);
+    return request<AuthResult & { signupIntentApplied?: boolean }>(
+      '/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ).then(persistAuthTokens);
   },
 
   login(body: { email: string; password: string }) {
