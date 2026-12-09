@@ -2,6 +2,10 @@
 
 import Link from 'next/link';
 import { LegalDocumentLayout } from '@kodem/design-system/components/ui/legal-document-layout';
+import {
+  KodemMark,
+  KodemWordmark,
+} from '@kodem/design-system/components/ui/kodem-logo';
 import type { LegalDocument } from '@kodem/platform/legal';
 import { ROUTES } from '../../lib/constants';
 import { marketingOrigin } from '../../lib/marketing-origin';
@@ -10,13 +14,11 @@ function LegalLogo() {
   return (
     <Link
       href={ROUTES.login}
-      className="inline-flex items-center gap-2.5 text-foreground"
-      aria-label="Kodem"
+      className="inline-flex items-center gap-2.5 text-[#3D1673] dark:text-white"
+      aria-label="KODEM"
     >
-      <span className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-foreground text-background">
-        <span className="relative text-sm font-extrabold tracking-tight">K</span>
-      </span>
-      <span className="text-lg font-extrabold tracking-tight">Kodem</span>
+      <KodemMark className="size-9" />
+      <KodemWordmark className="h-[1.1rem]" title="" />
     </Link>
   );
 }

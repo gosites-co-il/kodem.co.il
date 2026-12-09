@@ -12,7 +12,7 @@ export function SiteFooter() {
       <div className="container-site relative py-14 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-[1.2fr_1fr_1fr_1fr]">
           <div>
-            <Logo className="text-white [&_span:last-child]:text-white" />
+            <Logo className="text-white dark:text-white" />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/65">
               מערכת אחת ללידים, וואטסאפ, תורים ואנליטיקס — בעברית, לעסקים בישראל.
             </p>

@@ -145,3 +145,4 @@ vitest.config.*.timestamp*
 
 # Astro generated types and dev-server state
 apps/marketing/.astro/
+.claude/launch.json

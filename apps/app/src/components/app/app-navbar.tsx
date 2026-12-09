@@ -2,6 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import {
+  KodemMark,
+  KodemWordmark,
+} from '@kodem/design-system/components/ui/kodem-logo';
 import { usePathname } from 'next/navigation';
 import {
   ChevronLeft,
@@ -355,12 +359,11 @@ export function AppNavbar() {
 
           <Link
             href={ROUTES.dashboard}
-            className="flex shrink-0 items-center gap-2 font-semibold tracking-tight"
+            className="flex shrink-0 items-center gap-2 text-[#3D1673] dark:text-white"
+            aria-label="KODEM"
           >
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm text-primary-foreground">
-              K
-            </span>
-            <span className="hidden sm:inline">Kodem</span>
+            <KodemMark className="size-8" />
+            <KodemWordmark className="hidden h-4 sm:block" title="" />
           </Link>
 
           {!isMobile ? (
