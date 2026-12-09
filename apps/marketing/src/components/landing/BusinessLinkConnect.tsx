@@ -103,7 +103,7 @@ export function BusinessLinkConnect({
       <form onSubmit={onSubmit} aria-label="התחברות לפי שם העסק">
         <p className={cn('mb-2 text-sm', muted)}>{shownHint}</p>
         <div className="flex flex-col gap-2 rounded-full border border-border bg-card p-1.5 text-card-foreground shadow-card sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1" dir={isLink ? 'ltr' : undefined}>
             <Input
               type="text"
               name="business"
