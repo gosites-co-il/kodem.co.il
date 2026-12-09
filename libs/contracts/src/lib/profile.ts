@@ -2,6 +2,7 @@ import { Auditable } from './types';
 import { WorkspaceId } from './ids';
 import type { BusinessUnderstanding } from './business-intelligence/understanding';
 import type { ProfileFieldStatus } from './sourced-value';
+import type { BusinessKnowledge } from './business-knowledge';
 
 /** Where a canonical profile field came from. */
 export type ProfileFieldSource =
@@ -114,6 +115,12 @@ export interface BusinessProfile extends Auditable {
   verifiedFields: string[];
   /** Raw discovery payload snapshot for audit / re-enrichment. */
   sourceData?: Record<string, unknown>;
+  /**
+   * Structured knowledge for the AI agent. Always present when read from the
+   * database. When undefined on write, the stored knowledge is left unchanged,
+   * so profile updates that don't deal with knowledge never wipe it.
+   */
+  knowledge?: BusinessKnowledge;
   version: number;
 }
 

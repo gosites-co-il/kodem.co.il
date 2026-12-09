@@ -1,4 +1,4 @@
-import { BusinessProfile } from '@kodem/contracts';
+import { BusinessProfile, parseBusinessKnowledge } from '@kodem/contracts';
 
 type ProfileRow = {
   workspaceId: string;
@@ -23,6 +23,7 @@ type ProfileRow = {
   confidenceScore: number | null;
   verifiedFields: string;
   sourceData: string | null;
+  knowledge: string;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -73,6 +74,7 @@ export function mapProfileRowToDomain(row: ProfileRow): BusinessProfile {
     confidenceScore: row.confidenceScore ?? undefined,
     verifiedFields: parseJsonArray(row.verifiedFields),
     sourceData: parseJsonObject(row.sourceData),
+    knowledge: parseBusinessKnowledge(parseJsonObject(row.knowledge)),
     version: row.version,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -103,6 +105,8 @@ export function mapProfileToPersistence(profile: BusinessProfile) {
     confidenceScore: profile.confidenceScore ?? null,
     verifiedFields: JSON.stringify(profile.verifiedFields ?? []),
     sourceData: profile.sourceData ? JSON.stringify(profile.sourceData) : null,
+    // Omitted when undefined so an update never wipes stored knowledge.
+    ...(profile.knowledge ? { knowledge: JSON.stringify(profile.knowledge) } : {}),
     version: profile.version,
   };
 }

@@ -3,6 +3,19 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/workspace/bkm/src",
   "projectType": "library",
-  "tags": ["scope:workspace", "type:feature"],
-  "targets": {}
+  "tags": [
+    "scope:workspace",
+    "type:feature"
+  ],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": [
+        "{workspaceRoot}/coverage/libs/workspace/bkm"
+      ],
+      "options": {
+        "jestConfig": "libs/workspace/bkm/jest.config.cts"
+      }
+    }
+  }
 }

@@ -300,6 +300,8 @@ model BusinessProfile {
   confidenceScore       Float?
   verifiedFields        String   @default("[]")
   sourceData            String?
+  /// BusinessKnowledge JSON (@kodem/contracts): hours, prices, FAQ, policies... for the AI agent.
+  knowledge             String   @default("{}")
   version               Int      @default(1)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
