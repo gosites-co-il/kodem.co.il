@@ -4,5 +4,13 @@
   "sourceRoot": "libs/engines/pipeline/src",
   "projectType": "library",
   "tags": ["scope:engine", "type:feature"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/engines/pipeline"],
+      "options": {
+        "jestConfig": "libs/engines/pipeline/jest.config.cts"
+      }
+    }
+  }
 }

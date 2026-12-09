@@ -28,13 +28,6 @@ import { FeaturedIntegrations } from '../integrations/featured-integrations';
 import { IntegrationIcon } from '../integrations/integration-icons';
 import { WhatsAppSignupWizard } from '../integrations/whatsapp-signup-wizard';
 
-const SUGGESTED_ACTIONS = [
-  { label: 'חברו Google Analytics', href: '/workspace/integrations/connections' },
-  { label: 'הוסיפו אנשי קשר', href: '/crm/contacts' },
-  { label: 'הזמינו חברי צוות', href: ROUTES.workspaceSettingsTeam },
-  { label: 'צרו קמפיין ראשון', href: '#' },
-];
-
 function hasLinkedWhatsApp(
   catalog: Awaited<ReturnType<typeof api.listConnectionsCatalog>>['catalog'],
 ): boolean {
@@ -100,6 +93,9 @@ export function DashboardContent() {
   }, [refreshConnections]);
 
   const progress = overview?.discoveryProgress;
+  const otherRecommendations = (overview?.recommendations ?? [])
+    .filter((rec) => !rec.isPrimary)
+    .slice(0, 2);
   const showWhatsAppCta =
     !isLoading && whatsappConnected === false && canManageConnections;
 
@@ -205,18 +201,29 @@ export function DashboardContent() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">סטטוס סביבה</CardTitle>
-            <CardDescription>הכול מוכן לעבודה</CardDescription>
+            <CardTitle className="text-base">מה גילינו על העסק</CardTitle>
+            <CardDescription>
+              {overview?.insights.length
+                ? `${overview.insights.length} תובנות`
+                : 'התובנות יופיעו כאן בסיום הגילוי'}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <StatusRow label="Workspace" done />
-            <StatusRow label="CRM" done />
-            <StatusRow
-              label="בסיס ידע"
-              done={progress?.profile}
-              loading={!progress?.profile}
-            />
-            <StatusRow label="AI" done />
+          <CardContent>
+            {overview?.insights.length ? (
+              <ul className="space-y-3 text-sm">
+                {overview.insights.map((insight) => (
+                  <li key={insight.id} className="space-y-0.5">
+                    <p className="font-medium">{insight.title}</p>
+                    <p className="text-muted-foreground">{insight.what}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <StatusRow
+                label="מנתחים את העסק"
+                loading={!progress?.insights && !isLoading}
+              />
+            )}
           </CardContent>
         </Card>
 
@@ -258,10 +265,17 @@ export function DashboardContent() {
               {overview.primaryRecommendation.action}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
               {overview.primaryRecommendation.rationale}
             </p>
+            {whatsappConnected === false &&
+            canManageConnections &&
+            overview.primaryRecommendation.action.includes('WhatsApp') ? (
+              <Button size="sm" onClick={() => setWhatsappSheetOpen(true)}>
+                חיבור WhatsApp
+              </Button>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
@@ -283,18 +297,26 @@ export function DashboardContent() {
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">פעולות מומלצות</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          {SUGGESTED_ACTIONS.map((action) => (
-            <Button key={action.label} variant="secondary" size="sm" asChild>
-              <Link href={action.href}>{action.label}</Link>
+      {otherRecommendations.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">עוד צעדים מומלצים</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-3 text-sm">
+              {otherRecommendations.map((rec) => (
+                <li key={rec.id} className="space-y-0.5">
+                  <p className="font-medium">{rec.action}</p>
+                  <p className="text-muted-foreground">{rec.rationale}</p>
+                </li>
+              ))}
+            </ul>
+            <Button variant="link" size="sm" className="mt-2 px-0" asChild>
+              <Link href={ROUTES.workspaceBusiness}>לפרופיל העסק</Link>
             </Button>
-          ))}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <p className="text-xs text-muted-foreground capitalize">
         תפקיד: {role}

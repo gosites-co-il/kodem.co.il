@@ -1,3 +1,4 @@
+import type { ChannelType } from './channels';
 import { WorkspaceId } from './ids';
 import { BusinessProfile } from './profile';
 import {
@@ -37,6 +38,8 @@ export interface InsightEngineInput {
   workspaceId: WorkspaceId;
   profile: BusinessProfile;
   eventCount: number;
+  /** Channel types with a working connection (e.g. whatsapp). */
+  connectedChannels?: ChannelType[];
 }
 
 export type InsightEngineOutput = InsightEngineOutputDraft;
@@ -88,4 +91,5 @@ export interface PipelineContext {
   websiteUrl?: string;
   existingProfile?: BusinessProfile | null;
   eventCount: number;
+  connectedChannels?: ChannelType[];
 }

@@ -7,6 +7,7 @@ import {
   BusinessProfileRepository,
   InsightRepository,
   RecommendationRepository,
+  WorkspaceChannelRepository,
   getPrismaClient,
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
@@ -25,6 +26,7 @@ export class EventProcessorService implements OnModuleInit {
   private readonly profileRepo = new BusinessProfileRepository();
   private readonly insightRepo = new InsightRepository();
   private readonly recommendationRepo = new RecommendationRepository();
+  private readonly channelRepo = new WorkspaceChannelRepository();
   private readonly setupService = new WorkspaceSetupService();
   private interval?: ReturnType<typeof setInterval>;
   private processing = false;
@@ -81,11 +83,18 @@ export class EventProcessorService implements OnModuleInit {
         event.workspaceId,
       );
 
+      const connectedChannels = (
+        await this.channelRepo.findByWorkspace(event.workspaceId)
+      )
+        .filter(({ channel }) => channel.status === 'connected')
+        .map(({ channel }) => channel.type);
+
       const result = await runEnginePipeline(event, {
         workspaceName: workspace.name,
         websiteUrl: workspace.websiteUrl,
         existingProfile,
         eventCount,
+        connectedChannels,
       });
 
       if (result.profile) {

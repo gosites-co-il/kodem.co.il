@@ -12,6 +12,8 @@ export interface Insight {
 }
 
 export interface InsightDraft {
+  /** Stable rule id (e.g. "no_messaging_channel"); recommendations key on it. */
+  key?: string;
   title: string;
   what: string;
   why: string;

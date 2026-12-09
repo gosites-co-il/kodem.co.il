@@ -48,6 +48,7 @@ export async function runEnginePipeline(
       workspaceId,
       profile,
       eventCount: context.eventCount,
+      connectedChannels: context.connectedChannels,
     });
 
     if (insightResult.success && insightResult.data) {
