@@ -1,4 +1,8 @@
 import { isStubLLM } from '@kodem/contracts';
+import type {
+  WebSearchProvider,
+  WebSearchRequest,
+} from '@kodem/contracts';
 import type { LLMCompletionOptions, LLMMessage, LLMProvider } from './llm';
 
 /**
@@ -22,6 +26,20 @@ export function withUsageMeter(
     async complete(messages: LLMMessage[], options?: LLMCompletionOptions) {
       await meter();
       return inner.complete(messages, options);
+    },
+  };
+}
+
+/** Counts every web search against the workspace, like withUsageMeter. */
+export function withSearchUsageMeter(
+  inner: WebSearchProvider,
+  meter: LLMUsageMeter,
+): WebSearchProvider {
+  return {
+    name: inner.name,
+    async search(request: WebSearchRequest) {
+      await meter();
+      return inner.search(request);
     },
   };
 }
