@@ -1,0 +1,16 @@
+{
+  "name": "platform-agent",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/platform/agent/src",
+  "projectType": "library",
+  "tags": ["scope:platform", "type:util"],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/platform/agent"],
+      "options": {
+        "jestConfig": "libs/platform/agent/jest.config.cts"
+      }
+    }
+  }
+}

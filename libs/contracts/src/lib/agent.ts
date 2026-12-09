@@ -53,3 +53,67 @@ export interface AgentTurnResult {
 export const AGENT_MAX_MESSAGE_LENGTH = 1000;
 /** Earlier turns passed to the agent. */
 export const AGENT_MAX_HISTORY = 12;
+
+// ---------------------------------------------------------------------------
+// Agent in channels
+// ---------------------------------------------------------------------------
+
+/** Channels the agent can answer on. */
+export const AGENT_CHANNELS = ['whatsapp', 'instagram', 'facebook_messenger', 'telegram'] as const;
+export type AgentChannel = (typeof AGENT_CHANNELS)[number];
+
+export type AgentChannelMode = 'auto' | 'off';
+
+/** Per-conversation agent state: a human took over, or the agent is off for it. */
+export type ConversationAgentStatus = 'active' | 'handoff' | 'off';
+
+export interface AgentSettings {
+  enabled: boolean;
+  channelModes: Partial<Record<AgentChannel, AgentChannelMode>>;
+  /** Empty means DEFAULT_HANDOFF_MESSAGE. */
+  handoffMessage: string;
+}
+
+/** Sent when the agent has no grounded answer. */
+export const DEFAULT_HANDOFF_MESSAGE =
+  'לא נמצא אצלי מידע מתאים לשאלה הזו. הפנייה הועברה לנציג אנושי שיחזור אליכם בהקדם.';
+
+/** Settings for a workspace with no stored row: the agent is off. */
+export function defaultAgentSettings(): AgentSettings {
+  return { enabled: false, channelModes: {}, handoffMessage: '' };
+}
+
+export function isAgentChannel(value: string): value is AgentChannel {
+  return (AGENT_CHANNELS as readonly string[]).includes(value);
+}
+
+/** Defensive parse of the stored channel modes JSON. */
+export function parseChannelModes(raw: unknown): AgentSettings['channelModes'] {
+  let value = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  const modes: AgentSettings['channelModes'] = {};
+  for (const [channel, mode] of Object.entries(value)) {
+    if (isAgentChannel(channel) && (mode === 'auto' || mode === 'off')) modes[channel] = mode;
+  }
+  return modes;
+}
+
+/**
+ * Whether the agent should answer on this channel. A channel with no explicit
+ * mode follows the workspace switch.
+ */
+export function agentActiveOn(settings: AgentSettings, channel: string): boolean {
+  if (!settings.enabled || !isAgentChannel(channel)) return false;
+  return settings.channelModes[channel] !== 'off';
+}
+
+export function handoffMessageFor(settings: AgentSettings): string {
+  return settings.handoffMessage.trim() || DEFAULT_HANDOFF_MESSAGE;
+}

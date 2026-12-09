@@ -28,6 +28,7 @@
       "@kodem/platform/notifications": ["libs/platform/notifications/src/index.ts"],
       "@kodem/platform/usage": ["libs/platform/usage/src/index.ts"],
       "@kodem/platform/audit": ["libs/platform/audit/src/index.ts"],
+      "@kodem/platform/agent": ["libs/platform/agent/src/index.ts"],
       "@kodem/platform/ai": ["libs/platform/ai/src/index.ts"],
       "@kodem/platform/connections": ["libs/platform/connections/src/index.ts"],
       "@kodem/platform/channels": ["libs/platform/channels/src/index.ts"],

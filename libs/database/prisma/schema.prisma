@@ -23,54 +23,55 @@ model Workspace {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  owner             User                   @relation("WorkspaceOwner", fields: [ownerId], references: [id])
-  members           Member[]
-  events            Event[]
-  profiles          BusinessProfile[]
-  businessReports   BusinessReport[]
-  insights          InsightRecord[]
-  recommendations   RecommendationRecord[]
-  subscription      Subscription?
-  invites           WorkspaceInvite[]
-  modules           WorkspaceModule[]
-  usageEvents       UsageEvent[]
-  auditEvents       AuditEvent[]
-  featureOverrides  FeatureFlagOverride[]
-  notificationOutbox NotificationOutbox[]
-  crmLeads          CrmLead[]
-  crmContacts       CrmContact[]
+  owner                User                   @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  members              Member[]
+  events               Event[]
+  profiles             BusinessProfile[]
+  businessReports      BusinessReport[]
+  insights             InsightRecord[]
+  recommendations      RecommendationRecord[]
+  subscription         Subscription?
+  invites              WorkspaceInvite[]
+  modules              WorkspaceModule[]
+  usageEvents          UsageEvent[]
+  auditEvents          AuditEvent[]
+  featureOverrides     FeatureFlagOverride[]
+  notificationOutbox   NotificationOutbox[]
+  crmLeads             CrmLead[]
+  crmContacts          CrmContact[]
   crmContactIdentities CrmContactIdentity[]
-  crmTasks          CrmTask[]
-  conversations     Conversation[]
+  crmTasks             CrmTask[]
+  conversations        Conversation[]
   conversationMessages ConversationMessage[]
-  crmBoards         CrmBoard[]
-  crmBoardColumns   CrmBoardColumn[]
-  crmBoardItems     CrmBoardItem[]
-  crmSettings       CrmSettings?
-  connections       WorkspaceConnection[]
-  channels          WorkspaceChannel[]
+  crmBoards            CrmBoard[]
+  crmBoardColumns      CrmBoardColumn[]
+  crmBoardItems        CrmBoardItem[]
+  crmSettings          CrmSettings?
+  agentSettings        AgentSettings?
+  connections          WorkspaceConnection[]
+  channels             WorkspaceChannel[]
 }
 
 model User {
-  id                String    @id
-  email             String    @unique
-  name              String
-  passwordHash      String?
-  activeWorkspaceId String?
+  id                       String    @id
+  email                    String    @unique
+  name                     String
+  passwordHash             String?
+  activeWorkspaceId        String?
   emailVerifiedAt          DateTime?
   platformRole             String?
   impersonatingWorkspaceId String?
   createdAt                DateTime  @default(now())
   updatedAt                DateTime  @updatedAt
 
-  ownedWorkspaces Workspace[]     @relation("WorkspaceOwner")
-  members         Member[]
-  oauthAccounts   OAuthAccount[]
-  authTokens      AuthToken[]
-  invitesSent     WorkspaceInvite[] @relation("InviteSender")
-  auditEvents     AuditEvent[]      @relation("AuditActor")
+  ownedWorkspaces    Workspace[]           @relation("WorkspaceOwner")
+  members            Member[]
+  oauthAccounts      OAuthAccount[]
+  authTokens         AuthToken[]
+  invitesSent        WorkspaceInvite[]     @relation("InviteSender")
+  auditEvents        AuditEvent[]          @relation("AuditActor")
   connectionsCreated WorkspaceConnection[] @relation("ConnectionCreator")
-  legalConsents   LegalConsent[]
+  legalConsents      LegalConsent[]
 }
 
 /// Append-only record of a user accepting a specific legal document version.
@@ -367,10 +368,10 @@ model CrmLead {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace   @relation(fields: [workspaceId], references: [id])
-  contact   CrmContact? @relation(fields: [contactId], references: [id])
-  tasks     CrmTask[]
-  boardItems CrmBoardItem[]
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  contact       CrmContact?    @relation(fields: [contactId], references: [id])
+  tasks         CrmTask[]
+  boardItems    CrmBoardItem[]
   conversations Conversation[]
 
   @@index([workspaceId])
@@ -388,11 +389,11 @@ model CrmContact {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id])
-  leads     CrmLead[]
-  tasks     CrmTask[]
-  boardItems CrmBoardItem[]
-  identities CrmContactIdentity[]
+  workspace     Workspace            @relation(fields: [workspaceId], references: [id])
+  leads         CrmLead[]
+  tasks         CrmTask[]
+  boardItems    CrmBoardItem[]
+  identities    CrmContactIdentity[]
   conversations Conversation[]
 
   @@index([workspaceId])
@@ -411,9 +412,9 @@ model CrmTask {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  workspace Workspace   @relation(fields: [workspaceId], references: [id])
-  lead      CrmLead?    @relation(fields: [leadId], references: [id])
-  contact   CrmContact? @relation(fields: [contactId], references: [id])
+  workspace  Workspace      @relation(fields: [workspaceId], references: [id])
+  lead       CrmLead?       @relation(fields: [leadId], references: [id])
+  contact    CrmContact?    @relation(fields: [contactId], references: [id])
   boardItems CrmBoardItem[]
 
   @@index([workspaceId])
@@ -449,8 +450,8 @@ model CrmBoardColumn {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id])
-  board     CrmBoard      @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  workspace Workspace      @relation(fields: [workspaceId], references: [id])
+  board     CrmBoard       @relation(fields: [boardId], references: [id], onDelete: Cascade)
   items     CrmBoardItem[]
 
   @@index([workspaceId])
@@ -486,6 +487,22 @@ model CrmBoardItem {
   @@index([taskId])
 }
 
+/// The AI agent that answers customers in the workspace's channels.
+/// No row means the agent is off: existing workspaces opt in, new channel
+/// connections create the row enabled.
+model AgentSettings {
+  workspaceId    String   @id
+  enabled        Boolean  @default(false)
+  /// JSON map of channel type -> "auto" | "off".
+  channelModes   String   @default("{}")
+  /// Sent when the agent has no grounded answer; empty means the default text.
+  handoffMessage String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
 model CrmSettings {
   workspaceId String   @id
   stages      String   @default("[]")
@@ -497,22 +514,22 @@ model CrmSettings {
 }
 
 model WorkspaceConnection {
-  id                   String   @id
-  workspaceId          String
-  integrationId        String
-  provider             String
-  status               String   @default("disconnected")
-  capabilities         String   @default("[]")
-  externalAccountId    String?
-  externalAccountName  String?
-  metadata             String?
-  createdById          String
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                  String   @id
+  workspaceId         String
+  integrationId       String
+  provider            String
+  status              String   @default("disconnected")
+  capabilities        String   @default("[]")
+  externalAccountId   String?
+  externalAccountName String?
+  metadata            String?
+  createdById         String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  workspace   Workspace            @relation(fields: [workspaceId], references: [id])
-  createdBy   User                 @relation("ConnectionCreator", fields: [createdById], references: [id])
-  credential  ConnectionCredential?
+  workspace       Workspace                  @relation(fields: [workspaceId], references: [id])
+  createdBy       User                       @relation("ConnectionCreator", fields: [createdById], references: [id])
+  credential      ConnectionCredential?
   channelBindings ChannelConnectionBinding[]
 
   @@index([workspaceId, integrationId])
@@ -521,10 +538,10 @@ model WorkspaceConnection {
 }
 
 model ConnectionCredential {
-  connectionId    String   @id
-  ciphertext      String
-  keyVersion      Int      @default(1)
-  updatedAt       DateTime @updatedAt
+  connectionId String   @id
+  ciphertext   String
+  keyVersion   Int      @default(1)
+  updatedAt    DateTime @updatedAt
 
   connection WorkspaceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 }
@@ -538,7 +555,7 @@ model WorkspaceChannel {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  workspace Workspace                  @relation(fields: [workspaceId], references: [id])
   bindings  ChannelConnectionBinding[]
 
   @@unique([workspaceId, type])
@@ -575,7 +592,7 @@ model CrmContactIdentity {
 }
 
 model Conversation {
-  id                   String   @id
+  id                   String    @id
   workspaceId          String
   contactId            String
   leadId               String?
@@ -583,15 +600,18 @@ model Conversation {
   externalThreadKey    String
   subject              String?
   preview              String?
-  status               String   @default("open")
-  unread               Boolean  @default(false)
+  status               String    @default("open")
+  /// AI agent state for this thread: active | handoff (a human took over) | off.
+  agentStatus          String    @default("active")
+  handoffAt            DateTime?
+  unread               Boolean   @default(false)
   lastMessageDirection String
   lastMessageAt        DateTime
   utmSource            String?
   utmMedium            String?
   utmCampaign          String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   workspace Workspace             @relation(fields: [workspaceId], references: [id])
   contact   CrmContact            @relation(fields: [contactId], references: [id], onDelete: Restrict)
