@@ -159,6 +159,16 @@ param aiProvider string = ''
 @description('API key for AI_PROVIDER. Empty still boots the API.')
 param aiApiKey string = ''
 
+@description('Business name search (web search) provider: openai or gemini. Empty disables name search; the hero falls back to a link.')
+param aiSearchProvider string = ''
+
+@description('Optional model override for AI_SEARCH_PROVIDER. Empty uses the provider default.')
+param aiSearchModel string = ''
+
+@secure()
+@description('API key for AI_SEARCH_PROVIDER. Empty reuses AI_API_KEY when AI_SEARCH_PROVIDER equals AI_PROVIDER; otherwise search stays disabled.')
+param aiSearchApiKey string = ''
+
 @allowed(['stub', 'gmail'])
 @description('Ops/audit mail provider (e.g. new-user signup alerts via Google Workspace SMTP).')
 param auditMailProvider string = 'stub'
@@ -215,6 +225,17 @@ var migrateJobName = 'kodem-migrate'
 var prefix = 'kodem-${environmentName}'
 var databaseName = 'kodem'
 var resolvedIdentityName = empty(managedIdentityName) ? '${prefix}-identity' : managedIdentityName
+// AI_SEARCH_API_KEY is set only when given: a placeholder value would shadow the
+// AI_API_KEY fallback the API uses when AI_SEARCH_PROVIDER equals AI_PROVIDER.
+var apiSearchSecrets = empty(aiSearchApiKey) ? [] : [
+  {
+    name: 'ai-search-api-key'
+    value: aiSearchApiKey
+  }
+]
+var apiSearchKeyEnv = empty(aiSearchApiKey) ? [] : [
+  { name: 'AI_SEARCH_API_KEY', secretRef: 'ai-search-api-key' }
+]
 // Container Apps will not pull a new image that reuses a tag. Changing the
 // revision suffix forces a new revision, which pulls whatever imageTag names.
 var revisionSuffix = toLower(take(replace(replace(replace(imageTag, '.', ''), '-', ''), '_', ''), 20))
@@ -374,7 +395,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
               ]
       }
       registries: registryConfig
-      secrets: [
+      secrets: concat([
         {
           name: 'database-url'
           value: databaseUrl
@@ -447,7 +468,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'audit-smtp-pass'
           value: empty(auditSmtpPass) ? 'audit-smtp-pass' : auditSmtpPass
         }
-      ]
+      ], apiSearchSecrets)
     }
     template: {
       revisionSuffix: revisionSuffix
@@ -459,7 +480,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
             cpu: json('0.5')
             memory: '1Gi'
           }
-          env: [
+          env: concat([
             { name: 'NODE_ENV', value: 'production' }
             { name: 'PORT', value: '3333' }
             { name: 'MIGRATE_ON_START', value: apiMigrateOnStart ? 'true' : 'false' }
@@ -514,7 +535,9 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'FACEBOOK_CLIENT_ID', value: empty(facebookClientId) ? 'facebook-client-id' : facebookClientId }
             { name: 'FACEBOOK_CLIENT_SECRET', secretRef: 'facebook-client-secret' }
             { name: 'FACEBOOK_CALLBACK_URL', value: '${resolvedAppUrl}/api/auth/facebook/callback' }
-          ]
+            { name: 'AI_SEARCH_PROVIDER', value: aiSearchProvider }
+            { name: 'AI_SEARCH_MODEL', value: aiSearchModel }
+          ], apiSearchKeyEnv)
           probes: [
             {
               type: 'Readiness'

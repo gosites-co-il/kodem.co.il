@@ -327,6 +327,9 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           AI_PROVIDER: ${{ vars.AI_PROVIDER }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_SEARCH_PROVIDER: ${{ vars.AI_SEARCH_PROVIDER }}
+          AI_SEARCH_MODEL: ${{ vars.AI_SEARCH_MODEL }}
+          AI_SEARCH_API_KEY: ${{ secrets.AI_SEARCH_API_KEY }}
           AUDIT_MAIL_PROVIDER: ${{ vars.AUDIT_MAIL_PROVIDER }}
           AUDIT_MAIL_FROM: ${{ vars.AUDIT_MAIL_FROM }}
           AUDIT_SMTP_USER: ${{ vars.AUDIT_SMTP_USER }}
@@ -534,6 +537,9 @@ jobs:
                 resendApiKey="${RESEND_API_KEY:-}" \
                 aiProvider="${AI_PROVIDER:-}" \
                 aiApiKey="${AI_API_KEY:-}" \
+                aiSearchProvider="${AI_SEARCH_PROVIDER:-}" \
+                aiSearchModel="${AI_SEARCH_MODEL:-}" \
+                aiSearchApiKey="${AI_SEARCH_API_KEY:-}" \
                 auditMailProvider="${AUDIT_MAIL_PROVIDER:-stub}" \
                 auditMailFrom="${AUDIT_MAIL_FROM:-admin@kodem.co.il}" \
                 auditSmtpUser="${AUDIT_SMTP_USER:-}" \
