@@ -101,6 +101,16 @@ The Business Profile describes who the business is.
 
 ---
 
+# Business Candidate
+
+A business that the name search found, before the guest confirms it.
+
+A Business Candidate is a suggestion only. It is not a Workspace and not a Lead.
+
+It becomes a Business Profile only after the guest selects it.
+
+---
+
 # Business Knowledge Model (BKM)
 
 The most valuable asset in Kodem.
