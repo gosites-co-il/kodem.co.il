@@ -20,17 +20,18 @@ function currentPathWithSearch(pathname: string): string {
   return search ? `${pathname}?${search}` : pathname;
 }
 
-function hasGuestWebsiteUrl(): boolean {
+function hasGuestBootstrapParam(): boolean {
   if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
   return Boolean(
-    new URLSearchParams(window.location.search).get('websiteUrl')?.trim(),
+    params.get('websiteUrl')?.trim() || params.get('businessName')?.trim(),
   );
 }
 
 /**
  * Enforces login + setup ↔ dashboard for the active workspace.
  * Middleware is the first line; this gate covers expired/missing client sessions.
- * Guest marketing bootstrap (`/setup/*?websiteUrl=`) is allowed through so
+ * Guest marketing bootstrap (`/setup/*?websiteUrl=` or `?businessName=`) is allowed through so
  * SetupJourney can create the ephemeral session.
  *
  * Avoids useSearchParams so navigations are not wrapped in a Suspense boundary
@@ -46,7 +47,7 @@ export function EntryGate({ children }: { children: ReactNode }) {
     if (isLoading) return;
 
     if (!isAuthenticated) {
-      if (onSetup && hasGuestWebsiteUrl()) return;
+      if (onSetup && hasGuestBootstrapParam()) return;
       const loginUrl = new URL(ROUTES.login, window.location.origin);
       loginUrl.searchParams.set('next', currentPathWithSearch(pathname));
       router.replace(`${loginUrl.pathname}${loginUrl.search}`);

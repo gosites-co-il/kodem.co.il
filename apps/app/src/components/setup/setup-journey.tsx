@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { SetupStateResponse, SetupStepId } from '@kodem/contracts';
+import type {
+  GuestSetupResult,
+  SetupStateResponse,
+  SetupStepId,
+} from '@kodem/contracts';
 import { resolveSetupStepId } from '@kodem/contracts';
 import { api, isApiError } from '../../lib/api';
 import { clearToken, getToken } from '../../lib/auth/storage';
@@ -33,6 +37,7 @@ import { BusinessDiscoveryScreen } from './screens/business-discovery-screen';
 import { BusinessUnderstandingScreen } from './screens/business-understanding-screen';
 import { ConnectionsScreen } from './screens/connections-screen';
 import { ReadyScreen } from './screens/ready-screen';
+import { BusinessLinkForm } from './screens/business-link-form';
 
 /** Provisional labels for the horizontal stepper. */
 const SETUP_STEPPER_STEPS: readonly SetupStepperStep[] = [
@@ -83,10 +88,24 @@ const SETUP_BRAND_COPY: Record<
   },
 };
 
+/** Nothing to poll before a guest workspace exists. */
+async function noopRefresh(): Promise<void> {
+  return undefined;
+}
+
 function normalizeWebsiteUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+/** Marketing hero hands off either a website URL or a business name. */
+function hasLandingBootstrap(params: {
+  get(name: string): string | null;
+}): boolean {
+  return Boolean(
+    params.get('websiteUrl')?.trim() || params.get('businessName')?.trim(),
+  );
 }
 
 function guestStepperActiveId(stepId: string): string {
@@ -108,6 +127,8 @@ export function SetupJourney() {
   const { setSession } = useAuth();
   const [state, setState] = useState<SetupStateResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Guest bootstrap by name hit the search rate limit: offer a link instead. */
+  const [guestLinkFallback, setGuestLinkFallback] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** Bumps on start-over so IdentityScreen remounts even if URL stays /setup/welcome. */
@@ -117,7 +138,11 @@ export function SetupJourney() {
   const startOverStarted = useRef(false);
 
   const clearWebsiteUrlQuery = useCallback(() => {
-    if (!searchParams.get('websiteUrl') && !searchParams.get('returnTo')) {
+    if (
+      !searchParams.get('websiteUrl') &&
+      !searchParams.get('businessName') &&
+      !searchParams.get('returnTo')
+    ) {
       return;
     }
     router.replace(pathname);
@@ -142,7 +167,39 @@ export function SetupJourney() {
     }
   }, []);
 
-  // Guest / websiteUrl bootstrap from marketing hero.
+  /** Store the new guest's claim + session and show its setup. */
+  const adoptGuest = useCallback(
+    (guest: GuestSetupResult) => {
+      storeGuestClaim({
+        workspaceId: guest.workspace.id,
+        claimSecret: guest.claimSecret,
+      });
+      setSession({
+        user: guest.user,
+        workspace: guest.workspace,
+        role: guest.role,
+        token: guest.accessToken ?? guest.token,
+      });
+      setState(guest.setup);
+    },
+    [setSession],
+  );
+
+  /** Rate-limited name bootstrap → continue as a guest from a pasted link. */
+  const startGuestFromLink = useCallback(
+    async (url: string) => {
+      const guest = await api.createGuestSetup({
+        websiteUrl: normalizeWebsiteUrl(url),
+      });
+      adoptGuest(guest);
+      setGuestLinkFallback(false);
+      setError(null);
+      clearWebsiteUrlQuery();
+    },
+    [adoptGuest, clearWebsiteUrlQuery],
+  );
+
+  // Guest bootstrap from marketing hero (websiteUrl or businessName).
   // Read the landing query once so clearing it does not cancel this request.
   const landingQuery = useRef(searchParams);
   const clearLandingQuery = useRef(clearWebsiteUrlQuery);
@@ -167,8 +224,9 @@ export function SetupJourney() {
       };
     }
     guestBootstrapDone.current = true;
-    const rawUrl = params.get('websiteUrl');
-    if (!rawUrl?.trim()) {
+    const rawUrl = params.get('websiteUrl')?.trim() ?? '';
+    const businessName = params.get('businessName')?.trim() ?? '';
+    if (!rawUrl && !businessName) {
       void (async () => {
         try {
           const next = await api.getSetup();
@@ -189,7 +247,8 @@ export function SetupJourney() {
       };
     }
 
-    const websiteUrl = normalizeWebsiteUrl(rawUrl);
+    // websiteUrl wins when both are present (same rule as the API).
+    const websiteUrl = rawUrl ? normalizeWebsiteUrl(rawUrl) : '';
     void (async () => {
       setIsLoading(true);
       setError(null);
@@ -206,10 +265,27 @@ export function SetupJourney() {
               if (ignore) return;
               clearToken();
             } else if (existing.workspace.onboardingStatus !== 'COMPLETED') {
-              // Logged-in non-guest: seed URL into current incomplete setup.
-              const next = await api.discoverWebsite(websiteUrl);
-              if (ignore) return;
-              setState(next);
+              // Logged-in non-guest: seed URL / name into current incomplete setup.
+              if (websiteUrl) {
+                const next = await api.discoverWebsite(websiteUrl);
+                if (ignore) return;
+                setState(next);
+              } else {
+                try {
+                  const next = await api.searchBusiness(businessName);
+                  if (ignore) return;
+                  setState(next);
+                } catch (searchErr) {
+                  // Never turn a real account into a guest because search failed.
+                  if (ignore) return;
+                  setState(existing);
+                  setError(
+                    isApiError(searchErr)
+                      ? searchErr.message
+                      : 'החיפוש נכשל. אפשר להדביק לינק לאתר או לרשת במקום.',
+                  );
+                }
+              }
               clearLandingQuery.current();
               return;
             }
@@ -219,22 +295,17 @@ export function SetupJourney() {
           }
         }
 
-        const guest = await api.createGuestSetup(websiteUrl);
+        const guest = await api.createGuestSetup(
+          websiteUrl ? { websiteUrl } : { businessName },
+        );
         if (ignore) return;
-        storeGuestClaim({
-          workspaceId: guest.workspace.id,
-          claimSecret: guest.claimSecret,
-        });
-        setSession({
-          user: guest.user,
-          workspace: guest.workspace,
-          role: guest.role,
-          token: guest.accessToken ?? guest.token,
-        });
-        setState(guest.setup);
+        adoptGuest(guest);
         clearLandingQuery.current();
       } catch (err) {
         if (ignore) return;
+        if (!websiteUrl && isApiError(err) && err.status === 429) {
+          setGuestLinkFallback(true);
+        }
         setError(
           isApiError(err)
             ? err.message
@@ -247,7 +318,7 @@ export function SetupJourney() {
     return () => {
       ignore = true;
     };
-  }, [setSession]);
+  }, [adoptGuest]);
 
   // Visiting /setup/start-over ensures a manual identity reset.
   useEffect(() => {
@@ -323,7 +394,7 @@ export function SetupJourney() {
     }
 
     const href = setupHrefForState(step, state.setup);
-    if (pathname !== href && !searchParams.get('websiteUrl')) {
+    if (pathname !== href && !hasLandingBootstrap(searchParams)) {
       router.replace(href);
     }
   }, [state, pathname, router, searchParams]);
@@ -331,7 +402,7 @@ export function SetupJourney() {
   // Guests who somehow land on connections/ready must authenticate first.
   useEffect(() => {
     // Don't bounce while a marketing re-entry is still bootstrapping a new guest.
-    if (searchParams.get('websiteUrl')?.trim()) return;
+    if (hasLandingBootstrap(searchParams)) return;
     if (!state?.setup.guest) return;
     const step = resolveSetupStepId(state.step);
     if (step !== 'connections' && step !== 'ready') return;
@@ -509,7 +580,7 @@ export function SetupJourney() {
   const [marketingReturnHref, setMarketingReturnHref] = useState<string | null>(
     null,
   );
-  const isGuestBootstrap = Boolean(searchParams.get('websiteUrl')?.trim());
+  const isGuestBootstrap = hasLandingBootstrap(searchParams);
   const isGuestSession = Boolean(state?.setup.guest);
   const useGuestStepper = isGuestSession || isGuestBootstrap;
 
@@ -565,6 +636,21 @@ export function SetupJourney() {
       'business_discovery',
       <SetupShell centered>
         <p className="text-center text-sm text-muted-foreground">טוען…</p>
+      </SetupShell>,
+    );
+  }
+
+  if (guestLinkFallback && !state) {
+    return frame(
+      'business_discovery',
+      <SetupShell centered>
+        <div className="mx-auto w-full max-w-md space-y-3 text-start">
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <BusinessLinkForm
+            onPasteLink={startGuestFromLink}
+            onRefresh={noopRefresh}
+          />
+        </div>
       </SetupShell>,
     );
   }

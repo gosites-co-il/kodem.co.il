@@ -29,7 +29,9 @@ export type EventType =
   | 'business_profile.sync.started'
   | 'business_profile.sync.completed'
   | 'business_profile.sync.failed'
-  | 'business_profile.field.updated';
+  | 'business_profile.field.updated'
+  | 'setup.business_search.completed'
+  | 'setup.business_candidate.selected';
 
 export type EventStatus = 'pending' | 'processing' | 'completed' | 'failed';
 

@@ -499,6 +499,9 @@ export function BusinessUnderstandingScreen({
         </Link>
       </p>
 
+      {/* Placeholder for the extended-report CTA (business-name-search project 2). */}
+      <div data-slot="extended-report-cta" />
+
       <SetupNavButtons
         continueDisabled={isSubmitting || running}
         continueLabel={

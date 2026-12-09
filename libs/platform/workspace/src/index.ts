@@ -14,3 +14,5 @@ export * from './lib/business-profile-sync.service';
 export * from './lib/signup-workspace.service';
 export * from './lib/signup-workspace.factory';
 export * from './lib/agent-try.service';
+export * from './lib/business-search/business-search.service';
+export * from './lib/business-search/guest-by-name';

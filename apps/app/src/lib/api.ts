@@ -519,11 +519,27 @@ export const api = {
     return request<SetupStateResponse>('/workspace/setup');
   },
 
-  createGuestSetup(websiteUrl: string) {
+  createGuestSetup(input: { websiteUrl: string } | { businessName: string }) {
     return request<GuestSetupResult>('/workspace/setup/guest', {
       method: 'POST',
-      body: JSON.stringify({ websiteUrl }),
+      body: JSON.stringify(input),
     }).then(persistAuthTokens);
+  },
+
+  searchBusiness(businessName: string, hint?: string) {
+    return request<SetupStateResponse>('/workspace/setup/search', {
+      method: 'POST',
+      body: JSON.stringify(
+        hint?.trim() ? { businessName, hint } : { businessName },
+      ),
+    });
+  },
+
+  selectBusinessCandidate(candidateId: string) {
+    return request<SetupStateResponse>('/workspace/setup/search/select', {
+      method: 'POST',
+      body: JSON.stringify({ candidateId }),
+    });
   },
 
   getGuestClaimSecret() {

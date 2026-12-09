@@ -1,3 +1,4 @@
+import type { BusinessAsset, BusinessSearchState } from './business-search';
 import type { BusinessReportDraft } from './business-intelligence';
 import type { BusinessProfileDraft } from './profile';
 import type { SourcedValue } from './sourced-value';
@@ -86,6 +87,8 @@ export interface SetupBusinessData {
   address?: string;
   /** Social / listing URLs keyed by channel. */
   socials?: Partial<Record<SetupSocialChannel, string>>;
+  /** Additional assets found by business search that have no dedicated field. */
+  extraAssets?: BusinessAsset[];
 }
 
 export interface DiscoveredBusinessInfo {
@@ -180,6 +183,8 @@ export interface WorkspaceSetupData {
   identityComplete?: boolean;
   /** Corporate-domain background discovery for stage 2. */
   earlyDiscovery?: EarlyDiscoveryState;
+  /** Marketing-hero business-name search state. */
+  businessSearch?: BusinessSearchState;
   connections?: SetupConnectionsData;
   modules?: SetupModulesData;
   ai?: SetupAiData;

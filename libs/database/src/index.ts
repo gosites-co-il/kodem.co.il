@@ -9,5 +9,6 @@ export * from './lib/crm-repositories';
 export * from './lib/crm-board-repositories';
 export * from './lib/connection-repositories';
 export * from './lib/agent-settings-repository';
+export * from './lib/business-search-log-repository';
 export * from './lib/legal-consent-repository';
 export * from './lib/mappers';

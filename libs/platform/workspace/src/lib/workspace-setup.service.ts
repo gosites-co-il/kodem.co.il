@@ -19,6 +19,7 @@ import {
 } from '@kodem/contracts';
 import {
   BusinessProfileRepository,
+  BusinessSearchLogRepository,
   BusinessReportRepository,
   InsightRepository,
   MemberRepository,
@@ -29,6 +30,7 @@ import {
   WorkspaceRepository,
 } from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
+import { createWebSearchProvider } from '@kodem/platform/ai';
 import { UsageService } from '@kodem/platform/usage';
 import { SubscriptionService } from '@kodem/platform/subscription';
 import { corporateEmailIdentityHints } from '@kodem/shared/utils';
@@ -44,6 +46,13 @@ import {
   buildProfileDraftFromReport,
   reportFromDraft,
 } from './report-draft.builder';
+import { BusinessSearchService, normalizeSearchState } from './business-search/business-search.service';
+import { checkWebsiteReachable } from './business-search/candidate-validation';
+import { dismissPendingBusinessSearch } from './business-search/search-dismissal';
+import {
+  createGuestByName,
+  resolveGuestInput,
+} from './business-search/guest-by-name';
 import { SetupProgressService } from './setup-progress.service';
 import { WorkspaceModuleService } from './workspace-module.service';
 
@@ -290,6 +299,22 @@ function cleanPeekedBusinessName(html: string): string | null {
   return cleaned;
 }
 
+interface ProvisionedGuest {
+  user: User;
+  workspace: Workspace;
+  memberId: Member['id'];
+  workspaceId: WorkspaceId;
+  claimSecret: string;
+}
+
+export interface GuestSession {
+  user: User;
+  workspace: Workspace;
+  membership: Member;
+  claimSecret: string;
+  setup: SetupStateResponse;
+}
+
 export class WorkspaceSetupService {
   private readonly workspaceRepo = new WorkspaceRepository();
   private readonly profileRepo = new BusinessProfileRepository();
@@ -305,6 +330,50 @@ export class WorkspaceSetupService {
   private readonly usage = new UsageService();
   private readonly subscriptions = new SubscriptionService();
   private readonly modules = new WorkspaceModuleService();
+  private readonly businessSearch = new BusinessSearchService({
+    provider: createWebSearchProvider(),
+    log: new BusinessSearchLogRepository(),
+    checkWebsite: (url) => checkWebsiteReachable(url),
+    setup: {
+      load: async (id) => this.mergeSetupData(await this.requireWorkspace(id)),
+      save: async (id, setup) => {
+        await this.workspaceRepo.updateOnboarding(id, {
+          setupData: serializeSetup(setup),
+        });
+      },
+    },
+    emit: async (event) => {
+      await this.eventBus.emit(event);
+    },
+    discover: (id, url) => this.discoverWebsite(id, url),
+    meter: async (workspaceId) => {
+      await this.usage.assertAndTrack({
+        workspaceId,
+        metric: 'ai_requests',
+        metadata: { feature: 'business_search' },
+      });
+    },
+  });
+
+  isBusinessSearchEnabled(): boolean {
+    return this.businessSearch.isEnabled();
+  }
+
+  async searchBusiness(
+    workspaceId: WorkspaceId,
+    input: { query: string; hint?: string; ipHash: string },
+  ): Promise<SetupStateResponse> {
+    await this.businessSearch.start(workspaceId, input);
+    return this.getState(workspaceId);
+  }
+
+  async selectBusinessCandidate(
+    workspaceId: WorkspaceId,
+    candidateId: string,
+  ): Promise<SetupStateResponse> {
+    await this.businessSearch.select(workspaceId, candidateId);
+    return this.getState(workspaceId);
+  }
 
   async getState(workspaceId: WorkspaceId): Promise<SetupStateResponse> {
     const workspace = await this.requireWorkspace(workspaceId);
@@ -356,16 +425,22 @@ export class WorkspaceSetupService {
       });
     }
 
+    // Never show the client a 'running' search that can no longer finish.
+    const view = publicSetup(setup);
+    const businessSearch = normalizeSearchState(view.businessSearch, new Date());
+    const publicView =
+      businessSearch === view.businessSearch ? view : { ...view, businessSearch };
+
     return {
       step: this.getStepId({ ...workspace, onboardingStep: stepIndex }),
       stepIndex,
       totalSteps: SETUP_STEPS.length,
       workspace: {
         ...workspace,
-        setupData: publicSetup(setup),
+        setupData: publicView,
         onboardingStep: stepIndex,
       },
-      setup: publicSetup(setup),
+      setup: publicView,
     };
   }
 
@@ -373,17 +448,70 @@ export class WorkspaceSetupService {
    * Marketing-hero guest bootstrap — ephemeral user + workspace at discovery.
    * Caller issues JWT/session from the returned user + workspace.
    */
-  async createGuestSession(websiteUrlInput: string): Promise<{
-    user: User;
-    workspace: Workspace;
-    membership: Member;
-    claimSecret: string;
-    setup: SetupStateResponse;
-  }> {
-    const websiteUrl = normalizeGuestWebsiteUrl(websiteUrlInput);
+  async createGuestSession(input: {
+    websiteUrl?: string;
+    businessName?: string;
+    ipHash?: string;
+  }): Promise<GuestSession> {
+    const resolved = resolveGuestInput(input);
+    if (resolved.kind === 'website') {
+      const websiteUrl = normalizeGuestWebsiteUrl(resolved.websiteUrl);
+      const displayName = guestDisplayNameFromUrl(websiteUrl);
+      const guest = await this.provisionGuest({
+        name: displayName,
+        websiteUrl,
+        business: guestBusinessSeed(websiteUrl),
+      });
+      void this.startEarlyDiscovery(guest.workspaceId, {
+        websiteUrl,
+        businessName: displayName,
+      });
+      return this.guestSession(guest);
+    }
+
+    return createGuestByName<ProvisionedGuest>(
+      {
+        reserveIp: (ipHash, query) =>
+          this.businessSearch.reserveIp({ ipHash, query, workspaceId: null }),
+        provision: async (name) => {
+          const guest = await this.provisionGuest({
+            name,
+            business: { name },
+          });
+          return { workspaceId: guest.workspaceId, result: guest };
+        },
+        startSearch: (workspaceId, search) =>
+          this.businessSearch.start(workspaceId, search),
+        markRateLimited: async (workspaceId, query) => {
+          const setup = this.mergeSetupData(await this.requireWorkspace(workspaceId));
+          const now = new Date().toISOString();
+          await this.workspaceRepo.updateOnboarding(workspaceId, {
+            setupData: serializeSetup({
+              ...setup,
+              businessSearch: {
+                status: 'failed',
+                failure: 'rate_limited',
+                query,
+                candidates: [],
+                attempts: 0,
+                startedAt: now,
+                finishedAt: now,
+              },
+            }),
+          });
+        },
+      },
+      { businessName: resolved.businessName, ipHash: input.ipHash },
+    ).then((guest) => this.guestSession(guest));
+  }
+
+  private async provisionGuest(input: {
+    name: string;
+    websiteUrl?: string;
+    business: WorkspaceSetupData['business'];
+  }): Promise<ProvisionedGuest> {
     const claimSecret = randomBytes(32).toString('hex');
     const suffix = randomBytes(5).toString('hex');
-    const displayName = guestDisplayNameFromUrl(websiteUrl);
     const slug = `ws-${suffix}`;
 
     const user = await this.userRepo.create({
@@ -391,21 +519,20 @@ export class WorkspaceSetupService {
       name: 'Guest',
     });
 
-    const business = guestBusinessSeed(websiteUrl);
     const setupData: WorkspaceSetupData = {
       setupJourneyVersion: SETUP_JOURNEY_VERSION,
       identityMode: 'manual',
       guest: true,
       guestClaimSecret: claimSecret,
       identityComplete: true,
-      business,
+      business: input.business,
     };
 
     const { workspace, memberId } = await this.workspaceRepo.createForUser({
-      name: displayName,
+      name: input.name,
       slug,
       ownerId: user.id,
-      websiteUrl,
+      ...(input.websiteUrl ? { websiteUrl: input.websiteUrl } : {}),
       setupData,
     });
 
@@ -417,24 +544,23 @@ export class WorkspaceSetupService {
     await this.subscriptions.ensureForWorkspace(workspace.id);
     await this.modules.enableDefaultFreeModules(workspace.id);
 
-    void this.startEarlyDiscovery(workspace.id, {
-      websiteUrl,
-      businessName: displayName,
-    });
+    return { user, workspace, memberId, workspaceId: workspace.id, claimSecret };
+  }
 
-    const setup = await this.getState(workspace.id);
+  private async guestSession(guest: ProvisionedGuest): Promise<GuestSession> {
+    const setup = await this.getState(guest.workspaceId);
     return {
-      user,
+      user: guest.user,
       workspace: setup.workspace,
       membership: {
-        id: memberId,
-        workspaceId: workspace.id,
-        userId: user.id,
+        id: guest.memberId,
+        workspaceId: guest.workspaceId,
+        userId: guest.user.id,
         role: 'owner',
-        createdAt: workspace.createdAt,
-        updatedAt: workspace.updatedAt,
+        createdAt: guest.workspace.createdAt,
+        updatedAt: guest.workspace.updatedAt,
       },
-      claimSecret,
+      claimSecret: guest.claimSecret,
       setup,
     };
   }
@@ -1094,6 +1220,15 @@ export class WorkspaceSetupService {
       return this.getState(workspaceId);
     }
 
+    // A link replaces an open candidate search — close it on every path below.
+    const dismissedSearch = dismissPendingBusinessSearch(
+      setup.businessSearch,
+      new Date(),
+    );
+    if (dismissedSearch) {
+      setup.businessSearch = dismissedSearch;
+    }
+
     const existingUrl =
       setup.earlyDiscovery?.websiteUrl ?? setup.business?.websiteUrl;
     const sameDomain =
@@ -1104,6 +1239,11 @@ export class WorkspaceSetupService {
       setup.businessReport?.status === 'running'
     ) {
       // Already in flight (e.g. early discovery from identity step).
+      if (dismissedSearch) {
+        await this.workspaceRepo.updateOnboarding(workspaceId, {
+          setupData: serializeSetup(setup),
+        });
+      }
       return this.getState(workspaceId);
     }
 

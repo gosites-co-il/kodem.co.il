@@ -14,6 +14,8 @@ export const EVENT_TYPES = {
   ASSET_PROCESSED: 'asset.processed',
   BUSINESS_UPDATED: 'business.updated',
   SETUP_PREPARATION_REQUESTED: 'setup.preparation.requested',
+  SETUP_BUSINESS_SEARCH_COMPLETED: 'setup.business_search.completed',
+  SETUP_BUSINESS_CANDIDATE_SELECTED: 'setup.business_candidate.selected',
   CONNECTION_CONNECTED: 'connection.connected',
   CONNECTION_DISCONNECTED: 'connection.disconnected',
   CONNECTION_EXPIRED: 'connection.expired',

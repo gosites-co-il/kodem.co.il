@@ -3,9 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import type {
+  BusinessAsset,
+  BusinessAssetType,
   EarlyDiscoverySource,
   SetupSocialChannel,
 } from '@kodem/contracts';
+import { isBusinessSearchPending } from '@kodem/contracts';
+import { Checkbox } from '@kodem/design-system/components/ui/checkbox';
 import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { Skeleton } from '@kodem/design-system/components/ui/skeleton';
@@ -18,6 +22,21 @@ import {
 } from '../setup-shell';
 import type { SetupScreenProps } from '../setup-journey';
 import { SOCIAL_ICONS } from '../social-icons';
+import { BusinessSearchPanel } from './business-search-panel';
+import { BusinessAssetIcon } from './business-candidate-card';
+
+/** Medium assets of these types can seed discovery when the business has no website. */
+const DISCOVERABLE_ASSET_TYPES: readonly BusinessAssetType[] = [
+  'website',
+  'google_business',
+  'instagram',
+  'facebook',
+  'tiktok',
+];
+
+function assetKey(asset: BusinessAsset): string {
+  return `${asset.type}|${asset.url}`;
+}
 
 const SOCIAL_FIELDS: {
   id: SetupSocialChannel;
@@ -116,9 +135,12 @@ function classifySocialUrl(url: string): SetupSocialChannel | null {
 function FieldHint({
   source,
   compact,
+  hasValue,
 }: {
   source?: EarlyDiscoverySource;
   compact?: boolean;
+  /** The field already has a value (e.g. from a chosen candidate): "not found" would contradict it. */
+  hasValue?: boolean;
 }) {
   if (!source) return null;
 
@@ -141,6 +163,7 @@ function FieldHint({
   }
 
   if (source.status === 'not_found' || source.status === 'failed') {
+    if (hasValue) return null;
     return (
       <span className="text-xs text-muted-foreground">
         {compact ? 'לא נמצא' : 'לא נמצא — אפשר להוסיף ידנית'}
@@ -151,7 +174,26 @@ function FieldHint({
   return null;
 }
 
-export function BusinessDiscoveryScreen({
+export function BusinessDiscoveryScreen(props: SetupScreenProps) {
+  const { state, onRefresh } = props;
+  // Search sub-state: until a candidate is picked or a pasted link dismissed it.
+  if (isBusinessSearchPending(state.setup.businessSearch)) {
+    return (
+      <BusinessSearchPanel
+        state={state}
+        onRefresh={onRefresh}
+        onPasteLink={async (url) => {
+          // Errors propagate to the panel, which shows them under the link input.
+          await api.discoverWebsite(url);
+          await onRefresh();
+        }}
+      />
+    );
+  }
+  return <BusinessDiscoveryForm {...props} />;
+}
+
+function BusinessDiscoveryForm({
   state,
   advance,
   isSubmitting,
@@ -174,6 +216,15 @@ export function BusinessDiscoveryScreen({
   const editedFields = useRef(new Set<string>());
   const lastKickedDomainRef = useRef<string | null>(null);
   const [rediscovering, setRediscovering] = useState(false);
+  const extraAssets = business?.extraAssets ?? [];
+  const highExtraAssets = extraAssets.filter((a) => a.confidence === 'high');
+  const mediumExtraAssets = extraAssets.filter(
+    (a) => a.confidence === 'medium',
+  );
+  const [confirmedAssets, setConfirmedAssets] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [continuing, setContinuing] = useState(false);
 
   const earlySources = early?.sources ?? [];
   const websiteSource = earlySources.find((s) => s.id === 'website');
@@ -329,6 +380,42 @@ export function BusinessDiscoveryScreen({
     return () => clearInterval(timer);
   }, [backgroundStillRunning, waitingForWebsite, onRefresh]);
 
+  async function handleContinue() {
+    const cleanedSocials = Object.fromEntries(
+      SOCIAL_FIELDS.map((field) => [
+        field.id,
+        (socials[field.id] ?? '').trim(),
+      ]).filter(([, value]) => value),
+    ) as SocialValues;
+
+    const confirmedMedium = mediumExtraAssets.filter((asset) =>
+      confirmedAssets.has(assetKey(asset)),
+    );
+
+    setContinuing(true);
+    try {
+      // No website yet: a confirmed asset seeds discovery. It is sent as websiteUrl and
+      // advanceStep starts discovery from it, so there is no separate (racing) discover call.
+      const seed = websiteUrl.trim()
+        ? undefined
+        : confirmedMedium.find((asset) =>
+            DISCOVERABLE_ASSET_TYPES.includes(asset.type),
+          );
+
+      await advance('business_discovery', {
+        business: {
+          name: name.trim(),
+          // The seed becomes websiteUrl; advanceStep discovers from it.
+          websiteUrl: websiteUrl.trim() || seed?.url || '',
+          socials: cleanedSocials,
+          extraAssets: [...highExtraAssets, ...confirmedMedium],
+        },
+      });
+    } finally {
+      setContinuing(false);
+    }
+  }
+
   function markEdited(field: string) {
     editedFields.current.add(field);
   }
@@ -383,7 +470,11 @@ export function BusinessDiscoveryScreen({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="business-name">שם העסק</Label>
-              <FieldHint source={websiteSource} compact />
+              <FieldHint
+                source={websiteSource}
+                compact
+                hasValue={!!name.trim()}
+              />
             </div>
             <Input
               id="business-name"
@@ -437,7 +528,11 @@ export function BusinessDiscoveryScreen({
                     >
                       {field.label}
                     </Label>
-                    <FieldHint source={source} compact />
+                    <FieldHint
+                      source={source}
+                      compact
+                      hasValue={!!socials[field.id]?.trim()}
+                    />
                   </div>
                   <div
                     dir="ltr"
@@ -465,28 +560,55 @@ export function BusinessDiscoveryScreen({
           </div>
         </div>
 
+        {mediumExtraAssets.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-foreground">
+              מצאנו — זה שלכם?
+            </p>
+            <ul className="space-y-2">
+              {mediumExtraAssets.map((asset) => {
+                const key = assetKey(asset);
+                const id = `extra-asset-${key}`;
+                return (
+                  <li key={key} className="flex items-center gap-2.5">
+                    <Checkbox
+                      id={id}
+                      checked={confirmedAssets.has(key)}
+                      onCheckedChange={(checked) =>
+                        setConfirmedAssets((prev) => {
+                          const next = new Set(prev);
+                          if (checked === true) next.add(key);
+                          else next.delete(key);
+                          return next;
+                        })
+                      }
+                    />
+                    <Label
+                      htmlFor={id}
+                      className="flex min-w-0 items-center gap-2 font-normal"
+                    >
+                      <BusinessAssetIcon
+                        type={asset.type}
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span dir="ltr" className="min-w-0 truncate text-sm">
+                        {asset.handle?.trim() || asset.url}
+                      </span>
+                    </Label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
         <SetupNavButtons
           className="pt-5"
-          continueDisabled={isSubmitting || !name.trim()}
-          continueLabel={isSubmitting ? 'שומר…' : 'המשך'}
-          onContinue={() => {
-            const cleanedSocials = Object.fromEntries(
-              SOCIAL_FIELDS.map((field) => [
-                field.id,
-                (socials[field.id] ?? '').trim(),
-              ]).filter(([, value]) => value),
-            ) as SocialValues;
-
-            void advance('business_discovery', {
-              business: {
-                name: name.trim(),
-                websiteUrl: websiteUrl.trim(),
-                socials: cleanedSocials,
-              },
-            });
-          }}
+          continueDisabled={isSubmitting || continuing || !name.trim()}
+          continueLabel={isSubmitting || continuing ? 'שומר…' : 'המשך'}
+          onContinue={() => void handleContinue()}
           onBack={() => void goBack('business_discovery')}
           backDisabled={isSubmitting}
         />

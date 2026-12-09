@@ -346,6 +346,8 @@ Variables:
   OAUTH_FACEBOOK_CLIENT_ID   (optional)
   SUPER_ADMIN_EMAIL          (optional, platform super-admin login, default dev@kodem.co.il)
   AI_PROVIDER                (optional: openai, gemini, grok, or nvidia)
+  AI_SEARCH_PROVIDER         (optional: openai or gemini; empty disables business name search)
+  AI_SEARCH_MODEL            (optional; empty uses the provider default)
 
 Secrets:
   POSTGRES_ADMIN_PASSWORD    $suggestedPgPassword
@@ -354,6 +356,7 @@ Secrets:
   OAUTH_GITHUB_CLIENT_SECRET     (optional)
   OAUTH_FACEBOOK_CLIENT_SECRET   (optional)
   AI_API_KEY                     (optional; empty still boots the API)
+  AI_SEARCH_API_KEY              (optional; empty reuses AI_API_KEY when AI_SEARCH_PROVIDER = AI_PROVIDER)
 
 The two suggested values above are freshly generated; store them somewhere safe.
 Changing POSTGRES_ADMIN_PASSWORD later resets the database administrator password.

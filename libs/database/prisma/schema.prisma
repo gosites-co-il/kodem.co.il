@@ -48,6 +48,7 @@ model Workspace {
   crmBoardItems        CrmBoardItem[]
   crmSettings          CrmSettings?
   agentSettings        AgentSettings?
+  businessSearchLogs   BusinessSearchLog[]
   connections          WorkspaceConnection[]
   channels             WorkspaceChannel[]
 }
@@ -501,6 +502,28 @@ model AgentSettings {
   updatedAt      DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// One marketing-hero business search: feeds the per-IP rate limit and the
+/// 24h result cache. The IP is stored only as a hash.
+model BusinessSearchLog {
+  id          String   @id
+  /// Null while a guest search is reserved before its workspace exists.
+  workspaceId String?
+  ipHash      String
+  queryKey    String
+  /// "done" | "failed".
+  status      String
+  /// JSON BusinessCandidate[] when done.
+  result      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([ipHash, createdAt])
+  @@index([queryKey, createdAt])
+  @@index([workspaceId])
 }
 
 model CrmSettings {
