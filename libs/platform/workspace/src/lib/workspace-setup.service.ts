@@ -480,6 +480,24 @@ export class WorkspaceSetupService {
         },
         startSearch: (workspaceId, search) =>
           this.businessSearch.start(workspaceId, search),
+        markRateLimited: async (workspaceId, query) => {
+          const setup = this.mergeSetupData(await this.requireWorkspace(workspaceId));
+          const now = new Date().toISOString();
+          await this.workspaceRepo.updateOnboarding(workspaceId, {
+            setupData: serializeSetup({
+              ...setup,
+              businessSearch: {
+                status: 'failed',
+                failure: 'rate_limited',
+                query,
+                candidates: [],
+                attempts: 0,
+                startedAt: now,
+                finishedAt: now,
+              },
+            }),
+          });
+        },
       },
       { businessName: resolved.businessName, ipHash: input.ipHash },
     ).then((guest) => this.guestSession(guest));

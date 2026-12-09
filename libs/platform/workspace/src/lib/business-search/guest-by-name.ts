@@ -1,4 +1,5 @@
 import type { WorkspaceId } from '@kodem/contracts';
+import { BusinessSearchRateLimitedError } from './errors';
 
 export const MAX_GUEST_BUSINESS_NAME = 80;
 
@@ -13,9 +14,7 @@ export function resolveGuestInput(input: {
 }): GuestInput {
   const websiteUrl = input.websiteUrl?.trim();
   const businessName = input.businessName?.trim();
-  if (websiteUrl && businessName) {
-    throw new Error('Provide either websiteUrl or businessName, not both');
-  }
+  // websiteUrl wins when both are sent (original behaviour).
   if (websiteUrl) return { kind: 'website', websiteUrl };
   if (businessName) return { kind: 'name', businessName };
   throw new Error('websiteUrl or businessName is required');
@@ -35,6 +34,8 @@ export interface GuestByNameDeps<T> {
     workspaceId: WorkspaceId,
     input: { query: string; ipHash: string },
   ): Promise<void>;
+  /** Records a failed/rate_limited search state when the limit is hit after provisioning. */
+  markRateLimited(workspaceId: WorkspaceId, query: string): Promise<void>;
 }
 
 /** Guest bootstrap by business name: the IP limit is checked before anything is created. */
@@ -46,6 +47,12 @@ export async function createGuestByName<T>(
   if (!input.ipHash) throw new Error('ipHash is required');
   await deps.assertIpAllowed(input.ipHash);
   const { workspaceId, result } = await deps.provision(name);
-  await deps.startSearch(workspaceId, { query: name, ipHash: input.ipHash });
+  try {
+    await deps.startSearch(workspaceId, { query: name, ipHash: input.ipHash });
+  } catch (error) {
+    // A concurrent race past the IP limit: keep the guest, show the link fallback.
+    if (!(error instanceof BusinessSearchRateLimitedError)) throw error;
+    await deps.markRateLimited(workspaceId, name);
+  }
   return result;
 }

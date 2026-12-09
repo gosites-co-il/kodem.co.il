@@ -22,16 +22,20 @@ function build(overrides: Partial<GuestByNameDeps<string>> = {}) {
     startSearch: jest.fn(async () => {
       calls.push('start');
     }),
+    markRateLimited: jest.fn(async () => undefined),
     ...overrides,
   };
   return { deps, calls };
 }
 
 describe('resolveGuestInput', () => {
-  it('requires exactly one of websiteUrl or businessName', () => {
+  it('requires one of websiteUrl or businessName (websiteUrl wins)', () => {
     expect(() => resolveGuestInput({})).toThrow();
     expect(() => resolveGuestInput({ websiteUrl: ' ', businessName: '  ' })).toThrow();
-    expect(() => resolveGuestInput({ websiteUrl: 'a.com', businessName: 'x' })).toThrow();
+    expect(resolveGuestInput({ websiteUrl: 'a.com', businessName: 'x' })).toEqual({
+      kind: 'website',
+      websiteUrl: 'a.com',
+    });
     expect(resolveGuestInput({ websiteUrl: 'a.com' })).toEqual({ kind: 'website', websiteUrl: 'a.com' });
     expect(resolveGuestInput({ businessName: ' סושי ביי ' })).toEqual({ kind: 'name', businessName: 'סושי ביי' });
   });
@@ -64,6 +68,26 @@ describe('createGuestByName', () => {
       BusinessSearchRateLimitedError,
     );
     expect(deps.provision).not.toHaveBeenCalled();
+  });
+
+  it('keeps the guest and records rate_limited when the limit is hit after provisioning', async () => {
+    const { deps } = build({
+      startSearch: jest.fn(async () => {
+        throw new BusinessSearchRateLimitedError();
+      }),
+    });
+    await expect(createGuestByName(deps, { businessName: 'x', ipHash: 'h' })).resolves.toBe('guest');
+    expect(deps.markRateLimited).toHaveBeenCalledWith(WS, 'x');
+  });
+
+  it('propagates other start errors', async () => {
+    const { deps } = build({
+      startSearch: jest.fn(async () => {
+        throw new Error('db down');
+      }),
+    });
+    await expect(createGuestByName(deps, { businessName: 'x', ipHash: 'h' })).rejects.toThrow('db down');
+    expect(deps.markRateLimited).not.toHaveBeenCalled();
   });
 
   it('rejects an empty name or missing ip hash before any work', async () => {
