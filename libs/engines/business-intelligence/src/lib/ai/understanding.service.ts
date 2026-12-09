@@ -4,17 +4,10 @@ import type {
   BiRecommendation,
   NormalizedDiscoveryContext,
 } from '@kodem/contracts';
-// Known boundary exception: engines should receive the LLM through a contracts
-// interface. Removed by Stage 1 (docs/00-foundation roadmap), item 7.
-// eslint-disable-next-line @nx/enforce-module-boundaries
-import {
-  defaultLLMProvider,
-  routeModel,
-  type LLMProvider,
-} from '@kodem/platform/ai';
+import { extractJson, isStubLLM, type LLMProvider } from '@kodem/contracts';
 import {
   buildFactBasedUnderstanding,
-  isValidAiOutput,
+  sanitizeAiOutput,
   mapAiOutputToUnderstanding,
 } from './understanding.mapper';
 import { renderUnderstandingPrompt } from './understanding.prompt';
@@ -24,7 +17,8 @@ import {
 } from '../domain/discovery-context';
 
 export class UnderstandingService {
-  constructor(private readonly llm: LLMProvider = defaultLLMProvider) {}
+  /** The LLM is injected by the platform layer (the AI Gateway); engines never pick a provider. */
+  constructor(private readonly llm: LLMProvider) {}
 
   async generate(context: NormalizedDiscoveryContext, model?: string) {
     const payload = contextToPromptPayload(context);
@@ -32,7 +26,7 @@ export class UnderstandingService {
 
     let aiOutput: AiUnderstandingOutput | null = null;
 
-    if (this.llm.name !== 'stub') {
+    if (!isStubLLM(this.llm)) {
       try {
         const raw = await this.llm.complete(
           [
@@ -44,15 +38,12 @@ export class UnderstandingService {
             { role: 'user', content: prompt },
           ],
           {
-            model: model?.trim() || routeModel('discovery'),
+            model: model?.trim() || 'fast',
             temperature: 0.2,
             maxTokens: 2800,
           },
         );
-        const parsed = parseUnderstandingJson(raw);
-        if (isValidAiOutput(parsed)) {
-          aiOutput = parsed;
-        }
+        aiOutput = sanitizeAiOutput(extractJson(raw));
       } catch {
         aiOutput = null;
       }
@@ -74,18 +65,6 @@ export class UnderstandingService {
     );
 
     return { understanding, recommendations, questions, aiOutput };
-  }
-}
-
-function parseUnderstandingJson(raw: string): AiUnderstandingOutput {
-  const cleaned = raw.replace(/```json\n?|\n?```/g, '').trim();
-  try {
-    return JSON.parse(cleaned) as AiUnderstandingOutput;
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start < 0 || end <= start) throw new Error('invalid json');
-    return JSON.parse(cleaned.slice(start, end + 1)) as AiUnderstandingOutput;
   }
 }
 

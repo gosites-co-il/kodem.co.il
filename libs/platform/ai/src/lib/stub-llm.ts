@@ -1,7 +1,8 @@
+import { STUB_LLM_NAME } from '@kodem/contracts';
 import { LLMProvider, LLMMessage, LLMCompletionOptions } from './llm';
 
 export class StubLLMProvider implements LLMProvider {
-  readonly name = 'stub';
+  readonly name = STUB_LLM_NAME;
 
   async complete(
     messages: LLMMessage[],

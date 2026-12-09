@@ -4,5 +4,13 @@
   "sourceRoot": "libs/engines/business-intelligence/src",
   "projectType": "library",
   "tags": ["scope:engine", "type:feature"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/engines/business-intelligence"],
+      "options": {
+        "jestConfig": "libs/engines/business-intelligence/jest.config.cts"
+      }
+    }
+  }
 }

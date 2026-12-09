@@ -186,14 +186,100 @@ function factAgentPlan(
   return { overview, workflow: '', systemPrompt, tools: [] };
 }
 
-export function isValidAiOutput(value: unknown): value is AiUnderstandingOutput {
-  if (!value || typeof value !== 'object') return false;
-  const o = value as Record<string, unknown>;
-  return (
-    typeof o.businessSummary === 'string' &&
-    typeof o.industry === 'string' &&
-    typeof o.businessModel === 'string'
-  );
+/**
+ * Validate and normalize model output. The three core strings are required;
+ * every other field is coerced to its declared type (malformed values become
+ * empty), so downstream mapping never iterates a string or reads a non-object.
+ */
+export function sanitizeAiOutput(value: unknown): AiUnderstandingOutput | null {
+  if (!isRecord(value)) return null;
+  const o = value;
+  if (
+    !nonEmptyString(o.businessSummary) ||
+    !nonEmptyString(o.industry) ||
+    !nonEmptyString(o.businessModel)
+  ) {
+    return null;
+  }
+
+  const questions = Array.isArray(o.questionsForBusinessOwner)
+    ? o.questionsForBusinessOwner.filter(isRecord).flatMap((q) =>
+        nonEmptyString(q.question)
+          ? [
+              {
+                question: q.question.trim(),
+                reason: str(q.reason),
+                priority: priorityOf(q.priority),
+              },
+            ]
+          : [],
+      )
+    : [];
+
+  const plan = isRecord(o.agentPlan) ? o.agentPlan : undefined;
+
+  return {
+    businessSummary: str(o.businessSummary),
+    industry: str(o.industry),
+    subIndustry: nonEmptyString(o.subIndustry) ? o.subIndustry.trim() : undefined,
+    businessModel: str(o.businessModel),
+    targetAudience: str(o.targetAudience),
+    idealCustomer: str(o.idealCustomer),
+    mainServices: strings(o.mainServices),
+    products: strings(o.products),
+    uniqueSellingProposition: str(o.uniqueSellingProposition),
+    competitiveAdvantages: strings(o.competitiveAdvantages),
+    brandVoice: str(o.brandVoice),
+    keywords: strings(o.keywords),
+    customerJourney: str(o.customerJourney),
+    marketingChannels: strings(o.marketingChannels),
+    suggestedIntegrations: strings(o.suggestedIntegrations),
+    suggestedKodemModules: strings(o.suggestedKodemModules),
+    confidence: clamp01(o.confidence, 0.5),
+    missingInformation: strings(o.missingInformation),
+    questionsForBusinessOwner: questions,
+    agentPlan: plan
+      ? {
+          overview: str(plan.overview) || undefined,
+          workflow: str(plan.workflow) || undefined,
+          systemPrompt: str(plan.systemPrompt) || undefined,
+          tools: Array.isArray(plan.tools)
+            ? plan.tools.filter(isRecord).map((t) => ({
+                name: str(t.name) || undefined,
+                description: str(t.description) || undefined,
+                parameters: strings(t.parameters),
+              }))
+            : undefined,
+        }
+      : undefined,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function strings(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(nonEmptyString).map((s) => s.trim());
+}
+
+function clamp01(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value))
+    : fallback;
+}
+
+function priorityOf(value: unknown): 'high' | 'medium' | 'low' {
+  return value === 'high' || value === 'low' ? value : 'medium';
 }
 
 function inferIndustryFromText(
