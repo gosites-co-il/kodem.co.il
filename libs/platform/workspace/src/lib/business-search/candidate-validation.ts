@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import {
   BusinessAsset,
   BusinessAssetType,
@@ -30,6 +32,14 @@ const WEBSITE_TIMEOUT_MS = 5000;
 const ASSET_TYPES: readonly BusinessAssetType[] = [
   'website', 'instagram', 'facebook', 'tiktok', 'google_business', 'linkedin',
   'twitter', 'youtube', 'linktree', 'wolt', 'tenbis', 'other',
+];
+
+const BLOCKED_SEGMENTS = ['p', 'reel', 'posts', 'videos', 'explore', 'hashtag', 'watch', 'search'];
+
+const PLATFORM_DOMAINS = [
+  'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'google.com', 'linkedin.com',
+  'x.com', 'twitter.com', 'youtube.com', 'linktr.ee', 'wolt.com', '10bis.co.il',
+  'wa.me', 'whatsapp.com',
 ];
 
 const BLOCKED_PATHS = ['/p/', '/reel/', '/posts/', '/search', '/explore', '/hashtag/', '/watch'];
@@ -91,8 +101,9 @@ function hostMatches(host: string, domain: string): boolean {
 function matchesType(type: BusinessAssetType, host: string, path: string): boolean {
   switch (type) {
     case 'website':
+      return !PLATFORM_DOMAINS.some((d) => hostMatches(host, d));
     case 'other':
-      return true;
+      return false;
     case 'instagram':
       return hostMatches(host, 'instagram.com');
     case 'facebook':
@@ -101,7 +112,7 @@ function matchesType(type: BusinessAssetType, host: string, path: string): boole
       return hostMatches(host, 'tiktok.com');
     case 'google_business':
       return (
-        (host === 'google.com' && path.startsWith('/maps')) ||
+        (host === 'google.com' && path.startsWith('/maps') && !path.startsWith('/maps/search')) ||
         host === 'maps.app.goo.gl' ||
         host === 'g.page' ||
         host === 'business.google.com'
@@ -146,6 +157,7 @@ function cleanAsset(raw: RawAsset): CleanAsset | null {
   if (BLOCKED_PATHS.some((p) => path === p.replace(/\/$/, '') || path.startsWith(p))) {
     return null;
   }
+  if (path.split('/').some((seg) => BLOCKED_SEGMENTS.includes(seg))) return null;
   if (!matchesType(raw.type, host, path)) return null;
 
   const asset: BusinessAsset = {
@@ -170,19 +182,39 @@ export async function validateCandidates(
   raw: RawCandidate[],
   deps: { checkWebsite: (url: string) => Promise<boolean> },
 ): Promise<BusinessCandidate[]> {
+  const cleaned = raw.map((item) => ({
+    item,
+    assets: (item.assets ?? [])
+      .map(cleanAsset)
+      .filter((c): c is CleanAsset => c !== null),
+  }));
+
+  // Reachability checks run in parallel across every candidate.
+  const pending = new Map<string, Promise<boolean>>();
+  for (const { assets } of cleaned) {
+    for (const { asset } of assets) {
+      if (asset.type === 'website' && !pending.has(asset.url)) {
+        pending.set(asset.url, deps.checkWebsite(asset.url).catch(() => false));
+      }
+    }
+  }
+  const results = new Map<string, boolean>();
+  await Promise.all(
+    [...pending].map(async ([url, p]) => {
+      results.set(url, await p);
+    }),
+  );
+
   const out: BusinessCandidate[] = [];
-  for (const item of raw) {
+  for (const { item, assets: cleanAssets } of cleaned) {
     const name = item.name?.trim();
     if (!name) continue;
 
     const seen = new Set<string>();
     const assets: BusinessAsset[] = [];
-    for (const rawAsset of item.assets ?? []) {
-      const clean = cleanAsset(rawAsset);
-      if (!clean || seen.has(clean.key)) continue;
-      if (clean.asset.type === 'website' && !(await deps.checkWebsite(clean.asset.url))) {
-        continue;
-      }
+    for (const clean of cleanAssets) {
+      if (seen.has(clean.key)) continue;
+      if (clean.asset.type === 'website' && !results.get(clean.asset.url)) continue;
       seen.add(clean.key);
       assets.push(clean.asset);
     }
@@ -206,14 +238,62 @@ export async function validateCandidates(
   return out;
 }
 
+export type DnsLookup = (
+  host: string,
+) => Promise<Array<{ address: string; family: number }>>;
+
+const defaultLookup: DnsLookup = (host) => dnsLookup(host, { all: true });
+
+function isPrivateIPv4(ip: string): boolean {
+  const [a, b] = ip.split('.').map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+function isPrivateAddress(address: string): boolean {
+  const ip = address.toLowerCase();
+  if (isIP(ip) === 4) return isPrivateIPv4(ip);
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return isPrivateIPv4(mapped[1]);
+  if (ip === '::' || ip === '::1') return true;
+  return /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('::ffff:');
+}
+
+async function isPublicTarget(url: URL, lookupImpl: DnsLookup): Promise<boolean> {
+  if (url.protocol !== 'https:') return false;
+  if (url.port !== '' && url.port !== '443') return false;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.startsWith('[') ||
+    isIP(host) !== 0 ||
+    /\.(internal|local|localhost)$/.test(host) ||
+    !host.includes('.')
+  ) {
+    return false;
+  }
+  const addresses = await lookupImpl(host);
+  return addresses.length > 0 && addresses.every((a) => !isPrivateAddress(a.address));
+}
+
 export async function checkWebsiteReachable(
   url: string,
   fetchImpl: typeof fetch = fetch,
+  lookupImpl: DnsLookup = defaultLookup,
 ): Promise<boolean> {
   try {
-    const res = await fetchImpl(url, {
+    const target = new URL(url);
+    if (!(await isPublicTarget(target, lookupImpl))) return false;
+    const res = await fetchImpl(target.toString(), {
       method: 'GET',
-      redirect: 'follow',
+      redirect: 'manual',
       signal: AbortSignal.timeout(WEBSITE_TIMEOUT_MS),
     });
     return res.status < 400;

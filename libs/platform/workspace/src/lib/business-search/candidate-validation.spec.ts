@@ -109,15 +109,93 @@ describe('parseCandidates', () => {
   });
 });
 
+describe('validateCandidates hardening', () => {
+  const one = async (type: string, url: string) =>
+    (await validateCandidates([cand({ assets: [{ type, url, confidence: 'high' }] })], yes))[0].assets;
+
+  it('drops type other', async () => {
+    expect(await one('other', 'https://example.com/x')).toHaveLength(0);
+  });
+  it('rejects a website on a platform host', async () => {
+    expect(await one('website', 'https://instagram.com/cafe')).toHaveLength(0);
+    expect(await one('website', 'https://wa.me/972500000000')).toHaveLength(0);
+  });
+  it('blocks google maps search', async () => {
+    expect(await one('google_business', 'https://www.google.com/maps/search/cafe')).toHaveLength(0);
+    expect(await one('google_business', 'https://www.google.com/maps/place/cafe')).toHaveLength(1);
+  });
+  it('blocks nested post paths', async () => {
+    expect(await one('instagram', 'https://instagram.com/cafe/p/abc')).toHaveLength(0);
+    expect(await one('instagram', 'https://instagram.com/cafe/reel/abc')).toHaveLength(0);
+    expect(await one('facebook', 'https://facebook.com/cafe/posts/1')).toHaveLength(0);
+    expect(await one('tiktok', 'https://tiktok.com/@cafe/videos/1')).toHaveLength(0);
+    expect(await one('tiktok', 'https://tiktok.com/@cafe')).toHaveLength(1);
+  });
+  it('runs website checks in parallel', async () => {
+    let active = 0;
+    let peak = 0;
+    const checkWebsite = async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 10));
+      active--;
+      return true;
+    };
+    await validateCandidates(
+      [
+        cand({ name: 'A', assets: [{ type: 'website', url: 'https://a.co.il', confidence: 'high' }] }),
+        cand({ name: 'B', assets: [{ type: 'website', url: 'https://b.co.il', confidence: 'high' }] }),
+      ],
+      { checkWebsite },
+    );
+    expect(peak).toBe(2);
+  });
+});
+
 describe('checkWebsiteReachable', () => {
-  it('is true for status < 400 and false otherwise or on error', async () => {
-    const ok = (async () => ({ status: 200 })) as unknown as typeof fetch;
-    const bad = (async () => ({ status: 404 })) as unknown as typeof fetch;
+  const pub = async () => [{ address: '93.184.216.34', family: 4 }];
+  const mk = (status: number) => {
+    const fn = jest.fn(async (_url: string, _init: RequestInit) => ({ status }));
+    return { fn, impl: fn as unknown as typeof fetch };
+  };
+
+  it('is true for status < 400 (3xx not followed) and false otherwise or on error', async () => {
+    const ok = mk(200);
+    const redirect = mk(301);
+    const bad = mk(404);
     const boom = (async () => {
       throw new Error('x');
     }) as unknown as typeof fetch;
-    expect(await checkWebsiteReachable('https://a.co', ok)).toBe(true);
-    expect(await checkWebsiteReachable('https://a.co', bad)).toBe(false);
-    expect(await checkWebsiteReachable('https://a.co', boom)).toBe(false);
+    expect(await checkWebsiteReachable('https://a.co', ok.impl, pub)).toBe(true);
+    expect(await checkWebsiteReachable('https://a.co', redirect.impl, pub)).toBe(true);
+    expect(await checkWebsiteReachable('https://a.co', bad.impl, pub)).toBe(false);
+    expect(await checkWebsiteReachable('https://a.co', boom, pub)).toBe(false);
+    expect(ok.fn.mock.calls[0][1]).toMatchObject({ redirect: 'manual' });
+  });
+
+  it.each([
+    'https://localhost/x',
+    'https://127.0.0.1/',
+    'https://[::1]/',
+    'https://db.internal/',
+    'https://printer.local/',
+    'https://a.co:8443/',
+  ])('rejects non-public target %s without fetching', async (url) => {
+    const m = mk(200);
+    expect(await checkWebsiteReachable(url, m.impl, pub)).toBe(false);
+    expect(m.fn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254',
+    '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1',
+  ])('rejects hosts resolving to %s', async (address) => {
+    const m = mk(200);
+    const lookup = async () => [
+      { address: '93.184.216.34', family: 4 },
+      { address, family: address.includes(':') ? 6 : 4 },
+    ];
+    expect(await checkWebsiteReachable('https://a.co', m.impl, lookup)).toBe(false);
+    expect(m.fn).not.toHaveBeenCalled();
   });
 });
