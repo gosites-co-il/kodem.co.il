@@ -1,11 +1,17 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check } from 'lucide-react';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { Input } from '@kodem/design-system/components/ui/input';
 import { cn } from '@kodem/design-system/lib/utils';
 import { SITE_CONFIG } from '../../lib/site-config';
 import { detectNetwork, NETWORK_LABELS } from '../../lib/detect-network';
+import { looksLikeLink } from '../../lib/looks-like-link';
 import { NetworkIcon } from './NetworkIcon';
+
+const NAME_HINT = 'כתבו את שם העסק — נמצא לבד את האתר והרשתות';
+const NAME_PLACEHOLDER = 'שם העסק שלך';
+const LINK_HINT = 'הדבק לינק לאתר, לאינסטגרם, לפייסבוק, לטיקטוק או לרשת אחרת';
+const LINK_PLACEHOLDER = 'instagram.com/העסק-שלך';
 
 const DEFAULT_PROOFS = [
   'בלי כרטיס אשראי להתחלה',
@@ -27,16 +33,20 @@ type Props = {
   onDark?: boolean;
 };
 
-function buildDiscoveryUrl(websiteUrl: string): string {
+function buildDiscoveryUrl(value: string): string {
   const target = new URL(
     `${SITE_CONFIG.appUrl.replace(/\/$/, '')}/setup/business-discovery`,
   );
-  const trimmed = websiteUrl.trim();
+  const trimmed = value.trim();
   if (trimmed) {
-    const withScheme = /^https?:\/\//i.test(trimmed)
-      ? trimmed
-      : `https://${trimmed}`;
-    target.searchParams.set('websiteUrl', withScheme);
+    if (looksLikeLink(trimmed)) {
+      const withScheme = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://${trimmed}`;
+      target.searchParams.set('websiteUrl', withScheme);
+    } else {
+      target.searchParams.set('businessName', trimmed);
+    }
   }
   // So the app can send the guest back to this marketing page (not only home).
   if (typeof window !== 'undefined') {
@@ -52,12 +62,33 @@ export function BusinessLinkConnect({
   showProofs = true,
   proofs = DEFAULT_PROOFS,
   ctaLabel = 'קודם נתחבר',
-  hint = 'הדבק לינק לאתר, לאינסטגרם, לפייסבוק, לטיקטוק או לרשת אחרת',
-  placeholder = 'instagram.com/העסק-שלך',
+  hint,
+  placeholder,
   onDark = false,
 }: Props) {
   const [url, setUrl] = useState('');
-  const network = useMemo(() => detectNetwork(url), [url]);
+  const [searchEnabled, setSearchEnabled] = useState(true);
+  const isLink = looksLikeLink(url);
+  const network = useMemo(() => (isLink ? detectNetwork(url) : null), [url, isLink]);
+  const shownHint = hint ?? (searchEnabled ? NAME_HINT : LINK_HINT);
+  const shownPlaceholder =
+    placeholder ?? (searchEnabled ? NAME_PLACEHOLDER : LINK_PLACEHOLDER);
+
+  // Name search may be switched off server-side; fall back to the link flow.
+  // Any failure (network, CORS, bad payload) keeps the name-first default.
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = SITE_CONFIG.appUrl.replace(/\/$/, '');
+    fetch(`${base}/api/workspace/setup/search/enabled`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { enabled?: unknown } | null) => {
+        if (data && data.enabled === false) setSearchEnabled(false);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
   const muted = onDark ? 'text-white/85' : 'text-muted-foreground';
 
   function onSubmit(e: FormEvent) {
@@ -69,16 +100,17 @@ export function BusinessLinkConnect({
 
   return (
     <div className={cn('w-full max-w-xl', className)}>
-      <form onSubmit={onSubmit} aria-label="התחברות עם לינק לעסק">
-        <p className={cn('mb-2 text-sm', muted)}>{hint}</p>
+      <form onSubmit={onSubmit} aria-label="התחברות לפי שם העסק">
+        <p className={cn('mb-2 text-sm', muted)}>{shownHint}</p>
         <div className="flex flex-col gap-2 rounded-full border border-border bg-card p-1.5 text-card-foreground shadow-card sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1" dir="ltr">
+          <div className="relative min-w-0 flex-1">
             <Input
               type="text"
-              name="websiteUrl"
-              inputMode="url"
-              autoComplete="url"
-              placeholder={placeholder}
+              name="business"
+              dir="auto"
+              inputMode="text"
+              autoComplete="organization"
+              placeholder={shownPlaceholder}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               tabIndex={active ? 0 : -1}
