@@ -8,13 +8,12 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
 import { OAuthProfile } from '@kodem/contracts';
 import type { RegisterInput } from '@kodem/contracts';
 import { ApiAuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { GoogleAuthGuard } from './guards/google-auth.guard';
+import { GoogleAuthGuard, OAuthLoginGuard } from './guards/google-auth.guard';
 import { CurrentContext } from './decorators/current-context.decorator';
 import type { PlatformContext } from '@kodem/contracts';
 import {
@@ -205,25 +204,25 @@ export class AuthController {
   }
 
   @Get('github')
-  @UseGuards(AuthGuard('github'))
+  @UseGuards(OAuthLoginGuard('github'))
   githubAuth() {
     // Passport redirects to GitHub
   }
 
   @Get('github/callback')
-  @UseGuards(AuthGuard('github'))
+  @UseGuards(OAuthLoginGuard('github'))
   async githubCallback(@Req() req: Request, @Res() res: Response) {
     return this.handleOAuthRedirect(req, res);
   }
 
   @Get('facebook')
-  @UseGuards(AuthGuard('facebook'))
+  @UseGuards(OAuthLoginGuard('facebook'))
   facebookAuth() {
     // Passport redirects to Facebook
   }
 
   @Get('facebook/callback')
-  @UseGuards(AuthGuard('facebook'))
+  @UseGuards(OAuthLoginGuard('facebook'))
   async facebookCallback(@Req() req: Request, @Res() res: Response) {
     return this.handleOAuthRedirect(req, res);
   }
