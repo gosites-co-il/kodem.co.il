@@ -31,6 +31,8 @@ export function middleware(request: NextRequest) {
   const token = request.cookies.get(TOKEN_COOKIE)?.value;
   const guestClaim = request.nextUrl.searchParams.get('guestClaim');
   const websiteUrl = request.nextUrl.searchParams.get('websiteUrl');
+  const businessName = request.nextUrl.searchParams.get('businessName');
+  const hasGuestBootstrap = Boolean(websiteUrl?.trim() || businessName?.trim());
 
   const isPublic = publicPaths.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
@@ -60,15 +62,12 @@ export function middleware(request: NextRequest) {
 
   if (isProtected && !token) {
     // Marketing hero lands here without a session — guest bootstrap runs client-side.
-    if (
-      pathname.startsWith(ROUTES.setup) &&
-      websiteUrl?.trim()
-    ) {
+    if (pathname.startsWith(ROUTES.setup) && hasGuestBootstrap) {
       return NextResponse.next();
     }
     const loginUrl = new URL(ROUTES.login, request.url);
     const nextPath =
-      request.nextUrl.search && websiteUrl
+      request.nextUrl.search && (websiteUrl || businessName)
         ? `${pathname}${request.nextUrl.search}`
         : pathname;
     loginUrl.searchParams.set('next', nextPath);
