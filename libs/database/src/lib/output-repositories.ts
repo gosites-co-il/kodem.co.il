@@ -68,10 +68,20 @@ export class BusinessReportRepository {
 export class InsightRepository {
   private readonly db = getPrismaClient();
 
-  async saveMany(insights: Insight[]): Promise<void> {
-    await this.db.insightRecord.createMany({
-      data: insights.map(mapInsightToPersistence),
-    });
+  /**
+   * Replaces the workspace's insights with the latest engine output in one transaction,
+   * so repeated pipeline runs never accumulate duplicates.
+   */
+  async replaceForWorkspace(
+    workspaceId: WorkspaceId,
+    insights: Insight[],
+  ): Promise<void> {
+    await this.db.$transaction([
+      this.db.insightRecord.deleteMany({ where: { workspaceId } }),
+      this.db.insightRecord.createMany({
+        data: insights.map(mapInsightToPersistence),
+      }),
+    ]);
   }
 
   async findByWorkspace(workspaceId: WorkspaceId): Promise<Insight[]> {
@@ -90,10 +100,20 @@ export class InsightRepository {
 export class RecommendationRepository {
   private readonly db = getPrismaClient();
 
-  async saveMany(recommendations: Recommendation[]): Promise<void> {
-    await this.db.recommendationRecord.createMany({
-      data: recommendations.map(mapRecommendationToPersistence),
-    });
+  /**
+   * Replaces the workspace's recommendations with the latest engine output in one
+   * transaction, so there is only ever one current set (and one primary).
+   */
+  async replaceForWorkspace(
+    workspaceId: WorkspaceId,
+    recommendations: Recommendation[],
+  ): Promise<void> {
+    await this.db.$transaction([
+      this.db.recommendationRecord.deleteMany({ where: { workspaceId } }),
+      this.db.recommendationRecord.createMany({
+        data: recommendations.map(mapRecommendationToPersistence),
+      }),
+    ]);
   }
 
   async findByWorkspace(workspaceId: WorkspaceId): Promise<Recommendation[]> {

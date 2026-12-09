@@ -96,14 +96,17 @@ export class EventProcessorService implements OnModuleInit {
         const insights = result.insightDrafts.map((draft) =>
           toInsight(event.workspaceId, draft),
         );
-        await this.insightRepo.saveMany(insights);
+        await this.insightRepo.replaceForWorkspace(event.workspaceId, insights);
       }
 
       if (result.recommendationDrafts.length > 0) {
         const recommendations = prioritize(result.recommendationDrafts).map(
           (draft) => toRecommendation(event.workspaceId, draft),
         );
-        await this.recommendationRepo.saveMany(recommendations);
+        await this.recommendationRepo.replaceForWorkspace(
+          event.workspaceId,
+          recommendations,
+        );
       }
 
       if (event.type === EVENT_TYPES.WORKSPACE_CREATED) {
