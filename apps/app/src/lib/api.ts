@@ -1,4 +1,5 @@
 import type {
+  AgentSettings,
   AgentMessage,
   AgentTurnResult,
   AdvanceSetupInput,
@@ -79,6 +80,13 @@ import type {
 import { API_URL } from './constants';
 import { clearToken, getToken, setToken } from './auth/storage';
 import type { CrmOverviewResponse } from './crm';
+
+export interface AgentSettingsView {
+  settings: AgentSettings;
+  defaultHandoffMessage: string;
+  /** False when auto-replies are switched off for the whole system. */
+  autoReplyAvailable: boolean;
+}
 
 export type ApiError = Error & { status: number; name: 'ApiError' };
 
@@ -676,6 +684,24 @@ export const api = {
 
   getCrmOverview() {
     return request<CrmOverviewResponse>('/crm/overview');
+  },
+
+  getAgentSettings() {
+    return request<AgentSettingsView>('/workspace/agent/settings');
+  },
+
+  saveAgentSettings(body: Partial<AgentSettings>) {
+    return request<AgentSettingsView>('/workspace/agent/settings', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  setConversationAgent(id: string, status: 'active' | 'off') {
+    return request<{ conversation: ConversationDetail }>(
+      `/conversations/${encodeURIComponent(id)}/agent`,
+      { method: 'POST', body: JSON.stringify({ status }) },
+    );
   },
 
   getCrmSettings() {

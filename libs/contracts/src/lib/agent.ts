@@ -125,3 +125,26 @@ export function agentActiveOn(settings: AgentSettings, channel: string): boolean
 export function handoffMessageFor(settings: AgentSettings): string {
   return settings.handoffMessage.trim() || DEFAULT_HANDOFF_MESSAGE;
 }
+
+/** A handoff (agent could not answer, or the owner replied) lasts this long. */
+export const HANDOFF_EXPIRY_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The conversation's agent state now: a handoff expires after
+ * HANDOFF_EXPIRY_MS so the agent picks up new questions later; "off" (the
+ * owner took over) lasts until the owner returns it to the agent.
+ */
+export function effectiveAgentStatus(
+  status: ConversationAgentStatus,
+  handoffAt: Date | null | undefined,
+  now: Date = new Date(),
+): ConversationAgentStatus {
+  if (status === 'handoff' && handoffAt && now.getTime() - handoffAt.getTime() >= HANDOFF_EXPIRY_MS) {
+    return 'active';
+  }
+  return status;
+}
+
+export function toConversationAgentStatus(value: string | null | undefined): ConversationAgentStatus {
+  return value === 'handoff' || value === 'off' ? value : 'active';
+}

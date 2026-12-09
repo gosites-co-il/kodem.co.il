@@ -15,7 +15,7 @@ import {
   Send,
   type LucideIcon,
 } from 'lucide-react';
-import { CHANNEL_TYPES, CONVERSATION_REPLY_CHANNELS } from '@kodem/contracts';
+import { CHANNEL_TYPES, CONVERSATION_REPLY_CHANNELS, isAgentChannel } from '@kodem/contracts';
 import type {
   ChannelType,
   ConversationDetail,
@@ -34,6 +34,16 @@ import {
   conversationLeadLabel,
   formatConversationTime,
 } from '../../lib/conversations';
+
+const AGENT_STATUS_LABELS = {
+  active: 'הסוכן עונה',
+  handoff: 'הועבר אליך',
+  off: 'בטיפול שלך',
+} as const;
+
+function isAgentMessage(metadata: Record<string, unknown> | undefined): boolean {
+  return metadata?.['author'] === 'agent';
+}
 
 const CHANNEL_ICONS: Record<ChannelType, LucideIcon> = {
   whatsapp: MessageCircle,
@@ -165,6 +175,7 @@ export function ConversationsInbox() {
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
+  const [switchingAgent, setSwitchingAgent] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [showCustomer, setShowCustomer] = useState(false);
 
@@ -291,6 +302,20 @@ export function ConversationsInbox() {
     }
   }
 
+  async function setAgent(status: 'active' | 'off') {
+    if (!conversation) return;
+    setSwitchingAgent(true);
+    try {
+      const res = await api.setConversationAgent(conversation.id, status);
+      setConversation(res.conversation);
+      await loadList();
+    } catch (err) {
+      setError(isApiError(err) ? err.message : 'עדכון הסוכן נכשל');
+    } finally {
+      setSwitchingAgent(false);
+    }
+  }
+
   async function syncEmail() {
     setSyncing(true);
     try {
@@ -386,6 +411,11 @@ export function ConversationsInbox() {
                           {row.contact.name}
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+                          {isAgentChannel(row.channel) && row.agentStatus === 'handoff' ? (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                              {AGENT_STATUS_LABELS.handoff}
+                            </span>
+                          ) : null}
                           {row.unread ? (
                             <span className="size-1.5 rounded-full bg-primary" aria-hidden />
                           ) : null}
@@ -467,6 +497,24 @@ export function ConversationsInbox() {
               <CrmStatusBadge tone={conversation.status === 'open' ? 'secondary' : 'muted'}>
                 {CONVERSATION_STATUS_LABELS[conversation.status]}
               </CrmStatusBadge>
+              {isAgentChannel(conversation.channel) ? (
+                <>
+                  <CrmStatusBadge tone={conversation.agentStatus === 'active' ? 'secondary' : 'muted'}>
+                    {AGENT_STATUS_LABELS[conversation.agentStatus]}
+                  </CrmStatusBadge>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={switchingAgent}
+                    onClick={() =>
+                      void setAgent(conversation.agentStatus === 'active' ? 'off' : 'active')
+                    }
+                  >
+                    {conversation.agentStatus === 'active' ? 'השתלט על השיחה' : 'החזר לסוכן'}
+                  </Button>
+                </>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -482,6 +530,7 @@ export function ConversationsInbox() {
             <div className="space-y-3 p-4">
               {conversation.messages.map((message) => {
                 const outbound = message.direction === 'outbound';
+                const byAgent = outbound && isAgentMessage(message.metadata);
                 return (
                   <div
                     key={message.id}
@@ -502,6 +551,7 @@ export function ConversationsInbox() {
                           outbound ? 'text-primary-foreground/80' : 'text-muted-foreground',
                         )}
                       >
+                        {byAgent ? 'הסוכן · ' : ''}
                         {formatConversationTime(message.time)}
                       </p>
                     </div>

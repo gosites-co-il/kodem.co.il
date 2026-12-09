@@ -37,6 +37,7 @@ function thread(messages: Partial<AgentThread['messages'][number]>[], agentStatu
       id: 'cnv_1',
       channel: 'whatsapp',
       agentStatus,
+      handoffAt: null,
       externalThreadKey: 'pn_1:972521234567',
       contactId: 'ctc_1',
       leadId: null,
@@ -96,6 +97,7 @@ function setup(opts: {
           ownerEmail: 'owner@example.test',
         };
       },
+      ownerEmail: async () => 'owner@example.test',
     },
     notify: async (payload) => {
       notified.push(payload.subject ?? '');
@@ -142,6 +144,24 @@ describe('ChannelAgentService', () => {
     });
     expect(t.events).toEqual(['message.sent', 'lead.created']);
     expect(t.notified).toEqual(['ליד חדש מחכה לך: יוסי']);
+  });
+
+  it('tells the owner about a handoff when the lead already existed', async () => {
+    const t = setup({ thread: thread([{ body: 'יש לכם חניה?' }]), leadExists: true });
+    await t.service.handleInbound(ref);
+    expect(t.notified).toEqual(['לקוח מחכה לתשובה ממך']);
+  });
+
+  it('answers again once a handoff has expired, but not while the owner took over', async () => {
+    const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const expired = thread([{ body: 'מתי אתם פתוחים?' }], 'handoff');
+    expired.conversation.handoffAt = old;
+    expect(await setup({ thread: expired }).service.handleInbound(ref)).toMatchObject({ status: 'replied' });
+    const fresh = thread([{ body: 'מתי אתם פתוחים?' }], 'handoff');
+    fresh.conversation.handoffAt = new Date();
+    expect(await setup({ thread: fresh }).service.handleInbound(ref)).toMatchObject({ reason: 'conversation_handoff' });
+    const taken = thread([{ body: 'מתי אתם פתוחים?' }], 'off');
+    expect(await setup({ thread: taken }).service.handleInbound(ref)).toMatchObject({ reason: 'conversation_off' });
   });
 
   it('creates a lead when the conversation goes to a human', async () => {

@@ -12,6 +12,7 @@ const LINKS = [
   { href: ROUTES.workspaceSettingsNotifications, label: 'התראות' },
   { href: ROUTES.workspaceSettingsEmailLog, label: 'יומן מיילים' },
   { href: ROUTES.workspaceSettingsMessages, label: 'הודעות מוכנות' },
+  { href: ROUTES.workspaceSettingsAgent, label: 'סוכן AI' },
   { href: ROUTES.workspaceSettingsCrm, label: 'CRM' },
   { href: ROUTES.workspaceSettingsTags, label: 'תגיות' },
   { href: ROUTES.workspaceSettingsApiKeys, label: 'מפתחות API' },

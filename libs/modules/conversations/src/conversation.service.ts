@@ -16,6 +16,8 @@ import {
   CHANNEL_TYPES,
   CONVERSATION_REPLY_CHANNELS,
   createId,
+  effectiveAgentStatus,
+  toConversationAgentStatus,
 } from '@kodem/contracts';
 import { Prisma, WorkspaceRepository, getPrismaClient } from '@kodem/database';
 import { ChannelService } from '@kodem/platform/channels';
@@ -46,6 +48,8 @@ type SummaryRow = {
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
+  agentStatus: string;
+  handoffAt: Date | null;
   contact: {
     id: string;
     name: string;
@@ -79,6 +83,10 @@ function mapSummary(row: SummaryRow): ConversationSummary {
     lead: row.lead
       ? { id: row.lead.id, status: row.lead.status as LeadStatus }
       : undefined,
+    agentStatus: effectiveAgentStatus(
+      toConversationAgentStatus(row.agentStatus),
+      row.handoffAt,
+    ),
   };
 }
 
@@ -206,6 +214,20 @@ export class ConversationService {
     return this.get(workspaceId, id);
   }
 
+  /** "Take over" (off) or "return to the agent" (active) for one conversation. */
+  async setAgentStatus(
+    workspaceId: WorkspaceId,
+    id: string,
+    status: 'active' | 'off',
+  ): Promise<ConversationDetail | null> {
+    const updated = await this.db.conversation.updateMany({
+      where: { id, workspaceId },
+      data: { agentStatus: status, handoffAt: null },
+    });
+    if (updated.count === 0) return null;
+    return this.get(workspaceId, id);
+  }
+
   async reply(
     workspaceId: WorkspaceId,
     id: string,
@@ -264,6 +286,13 @@ export class ConversationService {
       if (!sent.success) throw new Error(sent.message ?? 'השליחה נכשלה');
       externalMessageId = sent.messageId;
     }
+
+    // The owner answered: the agent steps aside in this thread for a while
+    // (unless the owner already took it over for good).
+    await this.db.conversation.updateMany({
+      where: { id: conversation.id, workspaceId, agentStatus: { not: 'off' } },
+      data: { agentStatus: 'handoff', handoffAt: new Date() },
+    });
 
     return this.ingest.ingest({
       workspaceId,

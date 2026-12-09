@@ -1,4 +1,5 @@
 import {
+  effectiveAgentStatus,
   handoffMessageFor,
   type AgentChannel,
   type AgentMessage,
@@ -55,7 +56,7 @@ type Deps = {
   profiles: Pick<BusinessProfileRepository, 'findByWorkspace'>;
   reports: Pick<BusinessReportRepository, 'findByWorkspace'>;
   send: AgentSender;
-  leads: Pick<AgentLeadRepository, 'capture'>;
+  leads: Pick<AgentLeadRepository, 'capture' | 'ownerEmail'>;
   notify: (payload: NotificationPayload) => Promise<void>;
   llm: LLMProvider;
   usage: Pick<UsageService, 'assertAndTrack'>;
@@ -138,7 +139,11 @@ export class ChannelAgentService {
     const gate = agentGate({
       settings,
       channel: thread.conversation.channel,
-      conversationStatus: thread.conversation.agentStatus,
+      conversationStatus: effectiveAgentStatus(
+        thread.conversation.agentStatus,
+        thread.conversation.handoffAt,
+        d.now(),
+      ),
       env: d.env,
     });
     if ('reason' in gate) return { status: 'skipped', reason: gate.reason };
@@ -184,8 +189,31 @@ export class ChannelAgentService {
     });
 
     const leadCreated = await this.captureLead(ref, channel, to, result, Boolean(thread.conversation.leadId));
+    // The new-lead email already says a person is needed.
+    if (result.handoff && !leadCreated) await this.notifyHandoff(ref, channel, message.body);
 
     return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId, leadCreated };
+  }
+
+  /** Tell the owner a customer is waiting for a person. Best effort. */
+  private async notifyHandoff(ref: InboundMessageRef, channel: AgentChannel, customerText: string): Promise<void> {
+    try {
+      const to = await this.deps.leads.ownerEmail(ref.workspaceId);
+      if (!to) return;
+      await this.deps.notify({
+        type: 'system.notification',
+        to,
+        subject: 'לקוח מחכה לתשובה ממך',
+        workspaceId: ref.workspaceId,
+        data: {
+          channel,
+          conversationId: ref.conversationId,
+          message: customerText.slice(0, 300),
+        },
+      });
+    } catch (err) {
+      console.error('[agent] handoff notification failed', err);
+    }
   }
 
   /** Create the lead when it is ready, or keep filling an existing one. */

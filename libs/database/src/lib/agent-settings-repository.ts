@@ -1,6 +1,7 @@
 import {
   defaultAgentSettings,
   parseChannelModes,
+  toConversationAgentStatus,
   type AgentSettings,
   type ConversationAgentStatus,
   type WorkspaceId,
@@ -77,6 +78,7 @@ export class ConversationAgentRepository {
         id: true,
         channel: true,
         agentStatus: true,
+        handoffAt: true,
         externalThreadKey: true,
         contactId: true,
         leadId: true,
@@ -92,7 +94,7 @@ export class ConversationAgentRepository {
     return {
       conversation: {
         ...conversation,
-        agentStatus: toAgentStatus(conversation.agentStatus),
+        agentStatus: toConversationAgentStatus(conversation.agentStatus),
       },
       messages: rows.reverse().map((row) => ({ ...row, metadata: readMetadata(row.metadata) })),
     };
@@ -175,6 +177,15 @@ const PLACEHOLDER_NAME = 'איש קשר';
 
 export class AgentLeadRepository {
   private readonly db = getPrismaClient();
+
+  /** Where to send owner notifications for a workspace. */
+  async ownerEmail(workspaceId: WorkspaceId): Promise<string | undefined> {
+    const workspace = await this.db.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { owner: { select: { email: true } } },
+    });
+    return workspace?.owner.email?.trim() || undefined;
+  }
 
   /**
    * Create the conversation's lead from what the agent collected, or fill in
@@ -269,15 +280,12 @@ export interface AgentThread {
     id: string;
     channel: string;
     agentStatus: ConversationAgentStatus;
+    handoffAt: Date | null;
     externalThreadKey: string;
     contactId: string;
     leadId: string | null;
   };
   messages: AgentThreadMessage[];
-}
-
-function toAgentStatus(value: string): ConversationAgentStatus {
-  return value === 'handoff' || value === 'off' ? value : 'active';
 }
 
 function readMetadata(raw: string | null): Record<string, unknown> {

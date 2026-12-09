@@ -1,3 +1,4 @@
+import type { ConversationAgentStatus } from './agent';
 import type { ChannelType, MessageDirection } from './channels';
 import type { LeadStatus } from './crm';
 import type { WorkspaceId } from './ids';
@@ -54,6 +55,8 @@ export interface ConversationSummary {
   utmCampaign?: string;
   contact: ConversationContactSummary;
   lead?: ConversationLeadSummary;
+  /** The AI agent's state in this thread right now (handoffs expire). */
+  agentStatus: ConversationAgentStatus;
 }
 
 export interface ConversationMessage {

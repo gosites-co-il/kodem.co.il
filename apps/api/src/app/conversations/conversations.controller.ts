@@ -78,6 +78,26 @@ export class ConversationsController {
     return { conversation };
   }
 
+  /** "Take over" (off) or "return to the agent" (active). */
+  @Post(':id/agent')
+  async setAgent(
+    @CurrentContext() context: PlatformContext,
+    @Param('id') id: string,
+    @Body() body: { status?: unknown },
+  ) {
+    const status = body?.status;
+    if (status !== 'active' && status !== 'off') {
+      throw new BadRequestException('מצב סוכן לא תקין');
+    }
+    const conversation = await this.conversations.setAgentStatus(
+      context.workspace.id,
+      id,
+      status,
+    );
+    if (!conversation) throw new NotFoundException('השיחה לא נמצאה');
+    return { conversation };
+  }
+
   @Post(':id/reply')
   async reply(
     @CurrentContext() context: PlatformContext,

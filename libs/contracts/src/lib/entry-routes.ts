@@ -15,6 +15,7 @@ export const ENTRY_ROUTES = {
   workspaceSettingsEmailLog: '/workspace/settings/email-log',
   workspaceSettingsMessages: '/workspace/settings/messages',
   workspaceSettingsCrm: '/workspace/settings/crm',
+  workspaceSettingsAgent: '/workspace/settings/agent',
   workspaceSettingsTags: '/workspace/settings/tags',
   workspaceSettingsApiKeys: '/workspace/settings/api-keys',
   workspaceSettingsFiles: '/workspace/settings/files',
