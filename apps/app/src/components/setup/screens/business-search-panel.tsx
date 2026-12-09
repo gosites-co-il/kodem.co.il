@@ -25,6 +25,7 @@ const RUNNING_LINES = [
 const RATE_LIMITED_MESSAGE =
   'יותר מדי חיפושים. אפשר להדביק לינק לאתר או לרשת במקום.';
 const NOT_FOUND_SUBTITLE = 'אפשר להדביק לינק לאתר או לרשת, או לחפש שוב עם עיר';
+const LINK_ONLY_SUBTITLE = 'אפשר להדביק לינק לאתר או לרשת';
 
 export function BusinessSearchPanel({
   state,
@@ -223,16 +224,24 @@ export function BusinessSearchPanel({
   }
 
   const rateLimited = search.failure === 'rate_limited';
+  // Searching again cannot help when the limit is hit or search is not configured.
+  const canSearchAgain = !rateLimited && search.failure !== 'not_configured';
   return (
     <SetupShell centered={false}>
       <SetupHeadline
         compact
         title="לא מצאנו את העסק"
-        subtitle={rateLimited ? RATE_LIMITED_MESSAGE : NOT_FOUND_SUBTITLE}
+        subtitle={
+          rateLimited
+            ? RATE_LIMITED_MESSAGE
+            : canSearchAgain
+              ? NOT_FOUND_SUBTITLE
+              : LINK_ONLY_SUBTITLE
+        }
       />
       <div className="space-y-4 text-start">
         {linkInput}
-        {rateLimited ? null : hintSearch}
+        {canSearchAgain ? hintSearch : null}
         {errorLine}
       </div>
     </SetupShell>

@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { SetupStateResponse, SetupStepId } from '@kodem/contracts';
+import type {
+  GuestSetupResult,
+  SetupStateResponse,
+  SetupStepId,
+} from '@kodem/contracts';
 import { resolveSetupStepId } from '@kodem/contracts';
 import { api, isApiError } from '../../lib/api';
 import { clearToken, getToken } from '../../lib/auth/storage';
@@ -33,6 +37,7 @@ import { BusinessDiscoveryScreen } from './screens/business-discovery-screen';
 import { BusinessUnderstandingScreen } from './screens/business-understanding-screen';
 import { ConnectionsScreen } from './screens/connections-screen';
 import { ReadyScreen } from './screens/ready-screen';
+import { BusinessLinkForm } from './screens/business-link-form';
 
 /** Provisional labels for the horizontal stepper. */
 const SETUP_STEPPER_STEPS: readonly SetupStepperStep[] = [
@@ -83,6 +88,11 @@ const SETUP_BRAND_COPY: Record<
   },
 };
 
+/** Nothing to poll before a guest workspace exists. */
+async function noopRefresh(): Promise<void> {
+  return undefined;
+}
+
 function normalizeWebsiteUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
@@ -117,6 +127,8 @@ export function SetupJourney() {
   const { setSession } = useAuth();
   const [state, setState] = useState<SetupStateResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Guest bootstrap by name hit the search rate limit: offer a link instead. */
+  const [guestLinkFallback, setGuestLinkFallback] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** Bumps on start-over so IdentityScreen remounts even if URL stays /setup/welcome. */
@@ -154,6 +166,38 @@ export function SetupJourney() {
       }
     }
   }, []);
+
+  /** Store the new guest's claim + session and show its setup. */
+  const adoptGuest = useCallback(
+    (guest: GuestSetupResult) => {
+      storeGuestClaim({
+        workspaceId: guest.workspace.id,
+        claimSecret: guest.claimSecret,
+      });
+      setSession({
+        user: guest.user,
+        workspace: guest.workspace,
+        role: guest.role,
+        token: guest.accessToken ?? guest.token,
+      });
+      setState(guest.setup);
+    },
+    [setSession],
+  );
+
+  /** Rate-limited name bootstrap → continue as a guest from a pasted link. */
+  const startGuestFromLink = useCallback(
+    async (url: string) => {
+      const guest = await api.createGuestSetup({
+        websiteUrl: normalizeWebsiteUrl(url),
+      });
+      adoptGuest(guest);
+      setGuestLinkFallback(false);
+      setError(null);
+      clearWebsiteUrlQuery();
+    },
+    [adoptGuest, clearWebsiteUrlQuery],
+  );
 
   // Guest bootstrap from marketing hero (websiteUrl or businessName).
   // Read the landing query once so clearing it does not cancel this request.
@@ -255,20 +299,13 @@ export function SetupJourney() {
           websiteUrl ? { websiteUrl } : { businessName },
         );
         if (ignore) return;
-        storeGuestClaim({
-          workspaceId: guest.workspace.id,
-          claimSecret: guest.claimSecret,
-        });
-        setSession({
-          user: guest.user,
-          workspace: guest.workspace,
-          role: guest.role,
-          token: guest.accessToken ?? guest.token,
-        });
-        setState(guest.setup);
+        adoptGuest(guest);
         clearLandingQuery.current();
       } catch (err) {
         if (ignore) return;
+        if (!websiteUrl && isApiError(err) && err.status === 429) {
+          setGuestLinkFallback(true);
+        }
         setError(
           isApiError(err)
             ? err.message
@@ -281,7 +318,7 @@ export function SetupJourney() {
     return () => {
       ignore = true;
     };
-  }, [setSession]);
+  }, [adoptGuest]);
 
   // Visiting /setup/start-over ensures a manual identity reset.
   useEffect(() => {
@@ -599,6 +636,21 @@ export function SetupJourney() {
       'business_discovery',
       <SetupShell centered>
         <p className="text-center text-sm text-muted-foreground">טוען…</p>
+      </SetupShell>,
+    );
+  }
+
+  if (guestLinkFallback && !state) {
+    return frame(
+      'business_discovery',
+      <SetupShell centered>
+        <div className="mx-auto w-full max-w-md space-y-3 text-start">
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <BusinessLinkForm
+            onPasteLink={startGuestFromLink}
+            onRefresh={noopRefresh}
+          />
+        </div>
       </SetupShell>,
     );
   }

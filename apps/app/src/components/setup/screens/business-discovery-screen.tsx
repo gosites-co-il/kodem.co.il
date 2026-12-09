@@ -135,9 +135,12 @@ function classifySocialUrl(url: string): SetupSocialChannel | null {
 function FieldHint({
   source,
   compact,
+  hasValue,
 }: {
   source?: EarlyDiscoverySource;
   compact?: boolean;
+  /** The field already has a value (e.g. from a chosen candidate): "not found" would contradict it. */
+  hasValue?: boolean;
 }) {
   if (!source) return null;
 
@@ -160,6 +163,7 @@ function FieldHint({
   }
 
   if (source.status === 'not_found' || source.status === 'failed') {
+    if (hasValue) return null;
     return (
       <span className="text-xs text-muted-foreground">
         {compact ? 'לא נמצא' : 'לא נמצא — אפשר להוסיף ידנית'}
@@ -391,13 +395,14 @@ function BusinessDiscoveryForm({
     setContinuing(true);
     try {
       // No website yet: let a confirmed asset seed discovery (best effort).
+      // Fire-and-forget: discovery runs server-side; the next screen polls its status.
       const seed = websiteUrl.trim()
         ? undefined
         : confirmedMedium.find((asset) =>
             DISCOVERABLE_ASSET_TYPES.includes(asset.type),
           );
       if (seed) {
-        await api.discoverWebsite(seed.url).catch(() => undefined);
+        void api.discoverWebsite(seed.url).catch(() => undefined);
       }
 
       await advance('business_discovery', {
@@ -468,7 +473,11 @@ function BusinessDiscoveryForm({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="business-name">שם העסק</Label>
-              <FieldHint source={websiteSource} compact />
+              <FieldHint
+                source={websiteSource}
+                compact
+                hasValue={!!name.trim()}
+              />
             </div>
             <Input
               id="business-name"
@@ -522,7 +531,11 @@ function BusinessDiscoveryForm({
                     >
                       {field.label}
                     </Label>
-                    <FieldHint source={source} compact />
+                    <FieldHint
+                      source={source}
+                      compact
+                      hasValue={!!socials[field.id]?.trim()}
+                    />
                   </div>
                   <div
                     dir="ltr"
