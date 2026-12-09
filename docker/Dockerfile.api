@@ -27,8 +27,9 @@ RUN npm install --omit=dev
 # output path is ever renamed. Both stages are alpine, so the engine binary matches.
 COPY --from=builder /app/libs/database/src/generated ./libs/database/src/generated
 
-# The entrypoint runs `prisma migrate deploy` on every start, which needs the CLI, the
-# schema and its migrations. It does not need a generated client.
+# `prisma migrate deploy` runs from this image, either as `/entrypoint.sh migrate` (the
+# one-off kodem-migrate job in Azure) or on start when MIGRATE_ON_START is not false
+# (docker-compose). It needs the CLI, the schema and its migrations, not a generated client.
 COPY --from=builder /app/libs/database/prisma ./prisma
 RUN npm install prisma@6
 

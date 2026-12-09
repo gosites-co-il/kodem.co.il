@@ -38,6 +38,7 @@ images to and an identity that can already pull them.
 | Container app | `kodem-api` | External ingress on port 3333, bound to the api domain |
 | Container app | `kodem-marketing` | External ingress on port 80 (static nginx), bound to the marketing domain |
 | Container app | `kodem-worker` | No ingress, pinned to one replica |
+| Container Apps Job | `kodem-migrate` | Manual trigger; runs `prisma migrate deploy` from the api image, started by the deploy |
 | PostgreSQL flexible server | `kodem-<env>-pg-<hash>` | Public endpoint, TLS required, Azure services allowed |
 | Log Analytics workspace | `kodem-<env>-logs` | |
 | Managed certificate | one per custom domain | Free, issued by Container Apps, renewed automatically |
@@ -61,8 +62,33 @@ OAuth callbacks stay on the app domain (`https://app.kodem.co.il/api/auth/...`).
 session cookies are host-only, so moving the callbacks to the api domain would leave the
 browser holding cookies it never sends back to the app.
 
-Database migrations run from the api container's entrypoint (`prisma migrate deploy`)
-on every start. Prisma takes an advisory lock, so concurrent replicas are safe.
+### Database migrations
+
+Migrations run once per deploy, not on container start. `main.bicep` defines a manual
+Container Apps Job, `kodem-migrate`, that runs the api image as `/entrypoint.sh migrate`
+(`prisma migrate deploy`, then exit). The **Run database migrations** step in `deploy.yml`
+points the job at the new image, starts it and waits for it, before the template is
+applied — so before any new api or worker revision exists. A failed migration fails the
+deploy with nothing rolled out and the previous revisions still serving; the step prints
+the job's console logs from Log Analytics.
+
+The api containers run with `MIGRATE_ON_START=false`, so 2–6 replicas starting together
+never each run `prisma migrate deploy`. The entrypoint defaults to migrating
+(`MIGRATE_ON_START` unset or `true`), which is what `docker-compose.yml` relies on locally.
+
+The job is created by the template itself, so it does not exist on a new environment or
+on the first deploy after this change. The migrate step then skips with a notice and the
+deploy passes `apiMigrateOnStart=true`, which makes that one rollout migrate on api start
+the old way (Prisma's advisory lock keeps it safe). Every later deploy uses the job.
+
+To run migrations by hand (for example after restoring a backup):
+
+```bash
+az containerapp job start -n kodem-migrate -g kodem-dev-rg
+az containerapp job execution list -n kodem-migrate -g kodem-dev-rg -o table
+```
+
+The job runs whatever image it was last pointed at, which is the last deployed SHA.
 
 ## One-time bootstrap
 
@@ -204,9 +230,10 @@ A tag push is refused unless it points at a commit on `main`. A manual run is no
 it is a deliberate act by someone who already has access to the production environment,
 and it is the only way to bring an environment up before its code has reached `main`.
 
-Both call `deploy.yml`, which lints the product apps, builds marketing, builds and pushes
-the four images (`kodem-app`, `kodem-api`, `kodem-worker`, `kodem-marketing`) to ACR,
-applies the Bicep template, and then polls health on the app, api and marketing containers
+Both call `deploy.yml`, which lints the product apps, runs every project's unit tests,
+builds marketing, builds and pushes the four images (`kodem-app`, `kodem-api`,
+`kodem-worker`, `kodem-marketing`) to ACR, runs database migrations through the
+`kodem-migrate` job, applies the Bicep template, and then polls health on the app, api and marketing containers
 until they pass. The running Container Apps revision is the git SHA, not the `dev` /
 `prod` alias — reusing those tags does not make Azure pull a new image. A custom domain
 that does not answer yet is reported as a warning rather

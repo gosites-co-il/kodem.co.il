@@ -28,6 +28,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3333
+      # One api container locally, so it applies migrations itself on start.
+      # Azure sets this to false and runs the kodem-migrate job instead.
+      MIGRATE_ON_START: 'true'
       DATABASE_URL: postgresql://kodem:${POSTGRES_PASSWORD}@postgres:5432/kodem
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       AI_PROVIDER: ${AI_PROVIDER:-}

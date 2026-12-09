@@ -52,7 +52,13 @@ jobs:
 
       - run: npm ci
 
+      - run: npm run db:generate
+
       - run: CI=true npx nx run-many -t lint --projects=app,api,worker
+
+      # Every project with a test target, not only the three apps linted above: the
+      # unit tests live in the libraries (app, api and worker have none).
+      - run: CI=true npx nx run-many -t test
 
       - run: CI=true npx nx build marketing
 
@@ -216,10 +222,71 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # Migrations run once, here, before the template rolls out new api and worker
+      # revisions (the cert-issuing pass below already deploys the new images). The api
+      # replicas start with MIGRATE_ON_START=false, so they never race each other. A
+      # failed migration stops the deploy while the previous revisions keep serving.
+      #
+      # The kodem-migrate job is defined in main.bicep, so it does not exist on a new
+      # environment or on the first deploy after it was introduced. Then this step
+      # skips, and the template is applied with apiMigrateOnStart=true so the api
+      # migrates on start, as it used to, exactly that once.
+      - name: Run database migrations
+        id: migrate
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          CONTAINER_REGISTRY: ${{ vars.AZURE_CONTAINER_REGISTRY }}
+          AZURE_ENV: ${{ inputs.environment }}
+          JOB: kodem-migrate
+        run: |
+          set -euo pipefail
+
+          if ! az containerapp job show --name "$JOB" --resource-group "$RESOURCE_GROUP" --query name -o tsv >/dev/null 2>&1; then
+            echo "::notice::$JOB does not exist yet; this deploy lets the api migrate on start and creates the job for the next one."
+            echo "job_ran=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IMAGE="$CONTAINER_REGISTRY.azurecr.io/kodem-api:$GITHUB_SHA"
+          echo "Pointing $JOB at $IMAGE"
+          az containerapp job update --name "$JOB" --resource-group "$RESOURCE_GROUP" \
+            --image "$IMAGE" --output none
+
+          EXECUTION=$(az containerapp job start --name "$JOB" --resource-group "$RESOURCE_GROUP" \
+            --query name -o tsv)
+          echo "Started execution $EXECUTION"
+
+          # replicaTimeout is 15 minutes; poll a little past it.
+          STATUS=""
+          for i in $(seq 1 100); do
+            STATUS=$(az containerapp job execution show --name "$JOB" --resource-group "$RESOURCE_GROUP" \
+              --job-execution-name "$EXECUTION" --query properties.status -o tsv 2>/dev/null || echo Unknown)
+            case "$STATUS" in
+              Succeeded) break ;;
+              Failed|Stopped|Degraded) break ;;
+            esac
+            echo "  migration $STATUS ($i/100), checking again in 10s..."
+            sleep 10
+          done
+
+          if [ "$STATUS" != "Succeeded" ]; then
+            echo "::error::Migration execution $EXECUTION ended as '$STATUS'. Nothing was rolled out; the previous revisions are still serving."
+            WORKSPACE=$(az containerapp env show --name "kodem-$AZURE_ENV-env" --resource-group "$RESOURCE_GROUP" \
+              --query properties.appLogsConfiguration.logAnalyticsConfiguration.customerId -o tsv 2>/dev/null || true)
+            az monitor log-analytics query --workspace "$WORKSPACE" \
+              --analytics-query "ContainerAppConsoleLogs_CL | where ContainerJobName_s == '$JOB' | where TimeGenerated > ago(30m) | project TimeGenerated, Log_s | order by TimeGenerated asc" \
+              -o table 2>/dev/null || echo "(job logs unavailable; see Log Analytics, ContainerAppConsoleLogs_CL where ContainerJobName_s == '$JOB')"
+            exit 1
+          fi
+
+          echo "Migrations applied by $EXECUTION."
+          echo "job_ran=true" >> "$GITHUB_OUTPUT"
+
       - name: Deploy infrastructure and container apps
         id: infra
         env:
           RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          MIGRATION_JOB_RAN: ${{ steps.migrate.outputs.job_ran }}
           AZURE_ENV: ${{ inputs.environment }}
           GITHUB_ENV_NAME: ${{ inputs.github_environment }}
           CONTAINER_REGISTRY: ${{ vars.AZURE_CONTAINER_REGISTRY }}
@@ -337,6 +404,13 @@ jobs:
           fi
 
           ENV_NAME="kodem-$AZURE_ENV-env"
+
+          # Only when the migrate step could not run the job (it does not exist yet).
+          if [ "$MIGRATION_JOB_RAN" = "true" ]; then
+            API_MIGRATE_ON_START=false
+          else
+            API_MIGRATE_ON_START=true
+          fi
 
           named_cert_exists() {
             local domain="$1" name count
@@ -469,6 +543,7 @@ jobs:
                 appCustomDomain="$APP_DOMAIN" \
                 apiCustomDomain="$API_DOMAIN" \
                 marketingCustomDomain="$MARKETING_DOMAIN" \
+                apiMigrateOnStart="$API_MIGRATE_ON_START" \
                 "${POSTGRES_PARAMS[@]}" \
                 "$@" \
               --query properties.outputs -o json 2>"$ERRORS"); then

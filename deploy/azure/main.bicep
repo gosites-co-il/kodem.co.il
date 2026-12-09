@@ -33,6 +33,9 @@ param bindAppCertificate bool = false
 @description('Bind the issued api managed certificate. Same two-step as bindAppCertificate.')
 param bindApiCertificate bool = false
 
+@description('Let api replicas run prisma migrate deploy on start. The deploy normally runs migrations once through the kodem-migrate job before rolling out, and sets this true only when that job does not exist yet (a new environment, or the first deploy that introduces it).')
+param apiMigrateOnStart bool = false
+
 @description('Bind the issued marketing managed certificate. Same two-step as bindAppCertificate.')
 param bindMarketingCertificate bool = false
 
@@ -207,6 +210,7 @@ var apiAppName = 'kodem-api'
 var workerAppName = 'kodem-worker'
 var webAppName = 'kodem-app'
 var marketingAppName = 'kodem-marketing'
+var migrateJobName = 'kodem-migrate'
 
 var prefix = 'kodem-${environmentName}'
 var databaseName = 'kodem'
@@ -458,6 +462,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
           env: [
             { name: 'NODE_ENV', value: 'production' }
             { name: 'PORT', value: '3333' }
+            { name: 'MIGRATE_ON_START', value: apiMigrateOnStart ? 'true' : 'false' }
             { name: 'APP_URL', value: resolvedAppUrl }
             { name: 'MARKETING_URL', value: resolvedMarketingUrl }
             { name: 'COOKIE_SECURE', value: 'true' }
@@ -538,6 +543,58 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
         minReplicas: apiMinReplicas
         maxReplicas: apiMaxReplicas
       }
+    }
+  }
+}
+
+// Runs `prisma migrate deploy` once per deploy, from the api image. deploy.yml points
+// it at the new image and starts it before applying this template, so a migration
+// runs exactly once and a failed one stops the deploy while the old revisions keep
+// serving. It is never started by the template itself.
+resource migrateJob 'Microsoft.App/jobs@2025-07-01' = {
+  name: migrateJobName
+  location: location
+  identity: managedIdentity
+  dependsOn: [
+    postgresDatabase
+    postgresAllowAzure
+  ]
+  properties: {
+    environmentId: containerEnv.id
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 900
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: registryConfig
+      secrets: [
+        {
+          name: 'database-url'
+          value: databaseUrl
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'migrate'
+          image: '${loginServer}/kodem-api:${imageTag}'
+          args: [
+            'migrate'
+          ]
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+          env: [
+            { name: 'NODE_ENV', value: 'production' }
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
+          ]
+        }
+      ]
     }
   }
 }
