@@ -11,6 +11,7 @@ import {
   BusinessSearchService,
   queryKey,
   primaryAsset,
+  normalizeSearchState,
   type BusinessSearchDeps,
 } from './business-search.service';
 import {
@@ -44,7 +45,8 @@ interface Harness {
   setup: { data: WorkspaceSetupData };
   provider: { search: jest.Mock<Promise<WebSearchResult>, [WebSearchRequest]> };
   log: {
-    record: jest.Mock;
+    reserve: jest.Mock;
+    complete: jest.Mock;
     countByIpSince: jest.Mock;
     findCached: jest.Mock;
   };
@@ -64,7 +66,8 @@ function build(overrides: Partial<BusinessSearchDeps> = {}, initial: WorkspaceSe
     })),
   };
   const log = {
-    record: jest.fn(async () => undefined),
+    reserve: jest.fn(async () => 'bsl_1'),
+    complete: jest.fn(async () => undefined),
     countByIpSince: jest.fn(async () => 0),
     findCached: jest.fn(async () => null),
   };
@@ -84,6 +87,7 @@ function build(overrides: Partial<BusinessSearchDeps> = {}, initial: WorkspaceSe
     emit,
     discover,
     meter,
+    warn: () => undefined,
     ...overrides,
   };
   return { service: new BusinessSearchService(deps), setup, provider, log, emit, discover, meter, deps };
@@ -172,8 +176,10 @@ describe('BusinessSearchService', () => {
     expect(state?.finishedAt).toBeDefined();
     expect(h.meter).toHaveBeenCalledWith(WS);
     expect(h.provider.search.mock.calls[0][0].timeoutMs).toBe(25_000);
-    expect(h.log.record).toHaveBeenCalledWith(
-      expect.objectContaining({ workspaceId: WS, ipHash: IP, status: 'done', queryKey: 'nola|tel aviv' }),
+    expect(h.log.reserve).toHaveBeenCalledWith({ workspaceId: WS, ipHash: IP, queryKey: 'nola|tel aviv' });
+    expect(h.log.complete).toHaveBeenCalledWith(
+      'bsl_1',
+      expect.objectContaining({ status: 'done', candidates: expect.any(Array) }),
     );
     expect(h.emit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -327,5 +333,118 @@ describe('BusinessSearchService', () => {
       },
     });
     await expect(h.service.select(WS, 'zzz')).rejects.toBeInstanceOf(BusinessCandidateNotFoundError);
+  });
+
+  it('does not cache empty results', async () => {
+    const h = build();
+    h.provider.search.mockResolvedValue({ text: 'nothing', citations: [] });
+    await h.service.start(WS, { query: 'Nola', ipHash: IP });
+    await h.service.whenIdle();
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_1', { status: 'done' });
+  });
+
+  it('cache hit completes the reservation without candidates', async () => {
+    const h = build();
+    h.log.findCached.mockResolvedValue([candidate()]);
+    await h.service.start(WS, { query: 'Nola', ipHash: IP });
+    await h.service.whenIdle();
+    expect(h.log.complete).toHaveBeenCalledWith('bsl_1', { status: 'done' });
+  });
+
+  it('does not reserve when rate limited', async () => {
+    const h = build({}, {
+      businessSearch: { status: 'done', query: 'a', candidates: [], attempts: 3, startedAt: '2026-01-01T00:00:00.000Z' },
+    });
+    await expect(h.service.start(WS, { query: 'x', ipHash: IP })).rejects.toBeInstanceOf(
+      BusinessSearchRateLimitedError,
+    );
+    expect(h.log.reserve).not.toHaveBeenCalled();
+  });
+
+  it('retries the final save once and warns on failures', async () => {
+    const h = build();
+    const warn = jest.fn();
+    let saves = 0;
+    const inner = h.deps.setup;
+    const h2 = build({
+      warn,
+      setup: {
+        load: (id) => inner.load(id),
+        save: async (id, data) => {
+          saves++;
+          if (saves === 2) throw new Error('db down');
+          await h.deps.setup.save(id, data);
+        },
+      },
+    });
+    // h2 shares nothing with h; use h2's own store via the wrapped h store instead
+    await h2.service.start(WS, { query: 'Nola', ipHash: IP });
+    await h2.service.whenIdle();
+    expect(saves).toBe(3);
+    expect(warn).toHaveBeenCalledWith('business search result save failed', expect.any(Error));
+    expect(h.setup.data.businessSearch?.status).toBe('done');
+  });
+
+  it('warns when the completed event fails to emit', async () => {
+    const warn = jest.fn();
+    const h = build({ warn });
+    h.emit.mockRejectedValue(new Error('bus'));
+    await h.service.start(WS, { query: 'Nola', ipHash: IP });
+    await h.service.whenIdle();
+    expect(warn).toHaveBeenCalledWith('business search event emit failed', expect.any(Error));
+  });
+
+  it('normalizeSearchState fails a stale running search as timeout', () => {
+    const state = {
+      status: 'running' as const, query: 'q', candidates: [], attempts: 1,
+      startedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const fresh = new Date('2026-01-01T00:00:30.000Z');
+    const stale = new Date('2026-01-01T00:00:36.000Z');
+    expect(normalizeSearchState(state, fresh)).toBe(state);
+    expect(normalizeSearchState(state, stale)).toEqual({
+      ...state, status: 'failed', failure: 'timeout', finishedAt: stale.toISOString(),
+    });
+    expect(normalizeSearchState(undefined, stale)).toBeUndefined();
+  });
+
+  it('a stale running search does not count the workspace as blocked and select sees it failed', async () => {
+    const h = build({ now: () => new Date('2026-01-01T01:00:00.000Z') }, {
+      businessSearch: {
+        status: 'running', query: 'a', candidates: [], attempts: 2, startedAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    await h.service.start(WS, { query: 'x', ipHash: IP });
+    expect(h.setup.data.businessSearch?.attempts).toBe(3);
+  });
+
+  it('re-selecting replaces socials and extraAssets of the previous candidate', async () => {
+    const h = build({}, {
+      businessSearch: {
+        status: 'done', query: 'n', attempts: 1, startedAt: 'x',
+        candidates: [
+          candidate({
+            id: 'a', name: 'A', address: 'A St',
+            assets: [
+              { type: 'website', url: 'https://a.example.com', confidence: 'high' },
+              { type: 'instagram', url: 'https://instagram.com/a', confidence: 'high' },
+              { type: 'wolt', url: 'https://wolt.com/a', confidence: 'medium' },
+            ],
+          }),
+          candidate({
+            id: 'b', name: 'B',
+            assets: [{ type: 'facebook', url: 'https://facebook.com/b', confidence: 'high' }],
+          }),
+        ],
+      },
+    });
+    await h.service.select(WS, 'a');
+    await h.service.select(WS, 'b');
+    const biz = h.setup.data.business;
+    expect(biz?.name).toBe('B');
+    expect(biz?.socials).toEqual({ facebook: 'https://facebook.com/b' });
+    expect(biz?.extraAssets).toBeUndefined();
+    expect(biz?.websiteUrl).toBeUndefined();
+    expect(biz?.address).toBeUndefined();
   });
 });

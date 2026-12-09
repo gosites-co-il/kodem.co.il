@@ -29,7 +29,7 @@ export interface SetupStore {
 
 export interface BusinessSearchDeps {
   provider: WebSearchProvider | null;
-  log: Pick<BusinessSearchLogRepository, 'record' | 'countByIpSince' | 'findCached'>;
+  log: Pick<BusinessSearchLogRepository, 'reserve' | 'complete' | 'countByIpSince' | 'findCached'>;
   checkWebsite: (url: string) => Promise<boolean>;
   setup: SetupStore;
   emit: (event: {
@@ -41,6 +41,8 @@ export interface BusinessSearchDeps {
   /** UsageService.assertAndTrack for ai_requests. */
   meter: (workspaceId: WorkspaceId) => Promise<void>;
   now?: () => Date;
+  /** Diagnostics sink for swallowed background errors. Defaults to console.warn. */
+  warn?: (message: string, error: unknown) => void;
 }
 
 const OVERALL_TIMEOUT_MS = 30_000;
@@ -51,6 +53,7 @@ const DAY_MS = 24 * HOUR_MS;
 const MAX_PER_IP_HOUR = 5;
 const MAX_PER_IP_DAY = 20;
 const MAX_PER_WORKSPACE = 3;
+const STALE_RUNNING_MS = 35_000;
 
 const PRIMARY_ORDER: readonly BusinessAssetType[] = [
   'website', 'google_business', 'instagram', 'facebook', 'tiktok',
@@ -61,6 +64,16 @@ const SOCIAL_TYPES: readonly SetupSocialChannel[] = [
 ];
 
 class SearchTimeoutError extends Error {}
+
+/** A 'running' search older than the overall budget can never finish: report it as timed out. */
+export function normalizeSearchState(
+  state: BusinessSearchState | undefined,
+  now: Date,
+): BusinessSearchState | undefined {
+  if (!state || state.status !== 'running') return state;
+  if (now.getTime() - new Date(state.startedAt).getTime() <= STALE_RUNNING_MS) return state;
+  return { ...state, status: 'failed', failure: 'timeout', finishedAt: now.toISOString() };
+}
 
 export function queryKey(query: string, hint?: string): string {
   const norm = (value: string): string =>
@@ -112,7 +125,7 @@ export class BusinessSearchService {
     if (
       hour >= MAX_PER_IP_HOUR ||
       day >= MAX_PER_IP_DAY ||
-      (setup.businessSearch?.attempts ?? 0) >= MAX_PER_WORKSPACE
+      (normalizeSearchState(setup.businessSearch, now)?.attempts ?? 0) >= MAX_PER_WORKSPACE
     ) {
       throw new BusinessSearchRateLimitedError();
     }
@@ -124,6 +137,11 @@ export class BusinessSearchService {
   ): Promise<void> {
     await this.assertAllowed({ workspaceId, ipHash: input.ipHash });
 
+    const reservationId = await this.deps.log.reserve({
+      workspaceId,
+      ipHash: input.ipHash,
+      queryKey: queryKey(input.query, input.hint),
+    });
     const setup = await this.deps.setup.load(workspaceId);
     const startedAt = this.now().toISOString();
     const state: BusinessSearchState = {
@@ -131,23 +149,24 @@ export class BusinessSearchService {
       query: input.query,
       ...(input.hint ? { hint: input.hint } : {}),
       candidates: [],
-      attempts: (setup.businessSearch?.attempts ?? 0) + 1,
+      attempts: (normalizeSearchState(setup.businessSearch, this.now())?.attempts ?? 0) + 1,
       startedAt,
     };
     await this.deps.setup.save(workspaceId, { ...setup, businessSearch: state });
 
-    const run = this.run(workspaceId, input, startedAt).catch(() => undefined);
+    const run = this.run(workspaceId, input, startedAt, reservationId).catch(() => undefined);
     this.runs.add(run);
     void run.finally(() => this.runs.delete(run));
   }
 
   async select(workspaceId: WorkspaceId, candidateId: string): Promise<void> {
     const setup = await this.deps.setup.load(workspaceId);
-    const search = setup.businessSearch;
+    const search = normalizeSearchState(setup.businessSearch, this.now());
     const candidate = search?.candidates.find((c) => c.id === candidateId);
     if (!search || !candidate) throw new BusinessCandidateNotFoundError(candidateId);
 
-    const business = this.mergeBusiness(setup.business, candidate);
+    const previous = search.candidates.find((c) => c.id === search.selectedCandidateId);
+    const business = this.mergeBusiness(setup.business, candidate, previous);
     await this.deps.setup.save(workspaceId, {
       ...setup,
       business,
@@ -172,12 +191,17 @@ export class BusinessSearchService {
   private mergeBusiness(
     existing: SetupBusinessData | undefined,
     candidate: BusinessCandidate,
+    previous: BusinessCandidate | undefined,
   ): SetupBusinessData {
     const business: SetupBusinessData = { ...existing, name: candidate.name };
+    // Values that came from the previously selected candidate are not user input: drop them.
+    if (previous?.address && business.address === previous.address) delete business.address;
+    const previousSite = previous?.assets.find((a) => a.type === 'website')?.url;
+    if (previousSite && business.websiteUrl === previousSite) delete business.websiteUrl;
     if (candidate.address) business.address = candidate.address;
-    const socials: Partial<Record<SetupSocialChannel, string>> = { ...existing?.socials };
-    const extras: BusinessAsset[] = [...(existing?.extraAssets ?? [])];
-    let touchedSocials = false;
+    // Socials and extra assets always reflect the selected candidate only.
+    const socials: Partial<Record<SetupSocialChannel, string>> = {};
+    const extras: BusinessAsset[] = [];
     for (const asset of candidate.assets) {
       if (asset.confidence === 'low') continue;
       if (asset.confidence === 'high' && asset.type === 'website') {
@@ -187,13 +211,14 @@ export class BusinessSearchService {
       const channel = socialChannel(asset.type);
       if (asset.confidence === 'high' && channel) {
         socials[channel] = asset.url;
-        touchedSocials = true;
         continue;
       }
       if (!extras.some((e) => e.type === asset.type && e.url === asset.url)) extras.push(asset);
     }
-    if (touchedSocials) business.socials = socials;
+    if (Object.keys(socials).length > 0) business.socials = socials;
+    else delete business.socials;
     if (extras.length > 0) business.extraAssets = extras;
+    else delete business.extraAssets;
     return business;
   }
 
@@ -201,10 +226,15 @@ export class BusinessSearchService {
     return this.deps.now ? this.deps.now() : new Date();
   }
 
+  private warn(message: string, error: unknown): void {
+    (this.deps.warn ?? ((m, e) => console.warn(m, e)))(message, error);
+  }
+
   private async run(
     workspaceId: WorkspaceId,
     input: { query: string; hint?: string; ipHash: string },
     startedAt: string,
+    reservationId: string,
   ): Promise<void> {
     const began = Date.now();
     const key = queryKey(input.query, input.hint);
@@ -228,6 +258,7 @@ export class BusinessSearchService {
         }
       }
     } catch (error) {
+      this.warn('business search failed', error);
       failure =
         error instanceof SearchTimeoutError ||
         (error instanceof WebSearchProviderError && error.kind === 'timeout')
@@ -235,41 +266,18 @@ export class BusinessSearchService {
           : 'provider_error';
     }
 
-    if (failure !== 'not_configured') {
-      try {
-        await this.deps.log.record({
-          workspaceId,
-          ipHash: input.ipHash,
-          queryKey: key,
-          status: failure ? 'failed' : 'done',
-          // A cache hit is logged for rate limiting only, so it never extends the cache.
-          ...(failure || cached ? {} : { candidates }),
-        });
-      } catch {
-        // Logging is best-effort.
-      }
+    try {
+      await this.deps.log.complete(reservationId, {
+        status: failure && failure !== 'not_configured' ? 'failed' : 'done',
+        // Cache hits and empty results are never cached.
+        ...(failure || cached || candidates.length === 0 ? {} : { candidates }),
+      });
+    } catch (error) {
+      this.warn('business search log completion failed', error);
     }
 
     const durationMs = Date.now() - began;
-    let saved = false;
-    try {
-      const current = await this.deps.setup.load(workspaceId);
-      const search = current.businessSearch;
-      if (search && search.startedAt === startedAt) {
-        const next: BusinessSearchState = {
-          ...search,
-          status: failure ? 'failed' : 'done',
-          candidates: failure ? [] : candidates,
-          finishedAt: this.now().toISOString(),
-        };
-        if (failure) next.failure = failure;
-        else delete next.failure;
-        await this.deps.setup.save(workspaceId, { ...current, businessSearch: next });
-        saved = true;
-      }
-    } catch {
-      return;
-    }
+    const saved = await this.saveResult(workspaceId, startedAt, failure, failure ? [] : candidates);
     if (!saved) return;
 
     try {
@@ -284,9 +292,38 @@ export class BusinessSearchService {
           ...(failure ? { failure } : {}),
         },
       });
-    } catch {
-      // Event emission failure must not surface as an unhandled rejection.
+    } catch (error) {
+      this.warn('business search event emit failed', error);
     }
+  }
+
+  /** Reloads setup and replaces only businessSearch; retries once. Returns false if dropped/failed. */
+  private async saveResult(
+    workspaceId: WorkspaceId,
+    startedAt: string,
+    failure: BusinessSearchFailure | undefined,
+    candidates: BusinessCandidate[],
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const current = await this.deps.setup.load(workspaceId);
+        const search = current.businessSearch;
+        if (!search || search.startedAt !== startedAt) return false;
+        const next: BusinessSearchState = {
+          ...search,
+          status: failure ? 'failed' : 'done',
+          candidates,
+          finishedAt: this.now().toISOString(),
+        };
+        if (failure) next.failure = failure;
+        else delete next.failure;
+        await this.deps.setup.save(workspaceId, { ...current, businessSearch: next });
+        return true;
+      } catch (error) {
+        this.warn('business search result save failed', error);
+      }
+    }
+    return false;
   }
 
   private searchOnce(

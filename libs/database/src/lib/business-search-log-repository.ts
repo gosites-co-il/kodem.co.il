@@ -1,10 +1,13 @@
 import { createId, type BusinessCandidate, type WorkspaceId } from '@kodem/contracts';
 import { getPrismaClient } from './client';
 
-export interface BusinessSearchLogInput {
+export interface BusinessSearchReservation {
   workspaceId: WorkspaceId;
   ipHash: string;
   queryKey: string;
+}
+
+export interface BusinessSearchCompletion {
   status: 'done' | 'failed';
   candidates?: BusinessCandidate[];
 }
@@ -13,13 +16,26 @@ export interface BusinessSearchLogInput {
 export class BusinessSearchLogRepository {
   private readonly db = getPrismaClient();
 
-  async record(input: BusinessSearchLogInput): Promise<void> {
+  /** Inserts a 'running' row up front so concurrent searches count against the limit. */
+  async reserve(input: BusinessSearchReservation): Promise<string> {
+    const id = createId('bsl');
     await this.db.businessSearchLog.create({
       data: {
-        id: createId('bsl'),
+        id,
         workspaceId: input.workspaceId,
         ipHash: input.ipHash,
         queryKey: input.queryKey,
+        status: 'running',
+        result: null,
+      },
+    });
+    return id;
+  }
+
+  async complete(id: string, input: BusinessSearchCompletion): Promise<void> {
+    await this.db.businessSearchLog.update({
+      where: { id },
+      data: {
         status: input.status,
         result:
           input.status === 'done' && input.candidates ? JSON.stringify(input.candidates) : null,
