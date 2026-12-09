@@ -52,7 +52,7 @@
 ```
 [הירו]  שם העסק: [ סושי ביי הנמל      ] [קודם נתחבר]
           ↓ (מעבר לאפליקציה)
-[/setup/business-search]  "מחפשים את סושי ביי הנמל ברשת…"   (אנימציית התקדמות, 10–20 ש')
+[/setup/business-discovery — מצב חיפוש]  "מחפשים את סושי ביי הנמל ברשת…"   (אנימציית התקדמות, 10–20 ש')
           ↓
   0 מועמדים → "לא מצאנו. הדביקו לינק לאתר או לאינסטגרם" (הזרימה הקיימת)
   1 מועמד  → ישר לאישור
@@ -76,7 +76,7 @@
 - placeholder: "שם העסק שלך", hint: "נמצא לבד את האתר והרשתות שלכם".
 - הקלט כבר לא `dir="ltr"`, ואייקון הרשת נעלם כשהקלט אינו לינק.
 - אם מה שהוקלד **נראה כמו לינק** (`detectNetwork` או דומיין) — הזרימה הישנה (`websiteUrl=`) נשמרת כמו שהיא. *(ההחלטה שלי: שומר על מי שכבר רגיל להדביק, בלי עלות.)*
-- אחרת: מעבר ל-`/setup/business-search?businessName=…&returnTo=…`.
+- אחרת: מעבר ל-`/setup/business-discovery?businessName=…&returnTo=…`.
 
 ### 2. AI Gateway — יכולת חיפוש ברשת (`@kodem/platform/ai`)
 
@@ -144,7 +144,7 @@ confidence: high (מקושר מנכס רשמי אחר, או שם/עיר/טלפו
 
 ### 6. אפליקציה — שלבי ה-setup
 
-- שלב חדש `business_search` לפני `business_discovery` ב-`SETUP_STEPS`, והעלאת `SETUP_JOURNEY_VERSION` ל-4 (עם המיפוי של `onboardingStep` הקיים). מי שנכנס עם לינק מדלג על השלב.
+- החיפוש הוא **מצב בתוך השלב `business_discovery`**, לא שלב חדש ב-`SETUP_STEPS`. כשיש `setup.businessSearch` בלי `selectedCandidateId`, המסך מציג את החיפוש והבחירה, ואחר כך את טופס "פרטי העסק". כך לא צריך להעלות את `SETUP_JOURNEY_VERSION` ולמפות מחדש את `onboardingStep` של Workspaces קיימים. מי שנכנס עם לינק לא רואה את החיפוש. *(שונה בזמן התכנון: אותה חוויה, פחות סיכון.)*
 - `setup-journey.tsx`: ה-bootstrap של האורח מקבל גם `businessName` (במקביל ל-`websiteUrl`). `entry-gate.tsx` מאפשר מעבר לא מחובר גם כשיש `businessName`.
 - מסך חדש `business-search-screen.tsx`:
   - בזמן חיפוש: כותרת "מחפשים את {שם} ברשת…", שורות התקדמות מתחלפות (גוגל, אינסטגרם, פייסבוק…) ו-skeleton של כרטיסים.
