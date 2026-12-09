@@ -142,3 +142,6 @@ libs/database/src/generated/
 vite.config.*.timestamp*
 vitest.config.*.timestamp*
 .cursor/skills/
+
+# Astro generated types and dev-server state
+apps/marketing/.astro/
