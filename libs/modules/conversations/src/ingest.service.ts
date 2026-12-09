@@ -4,7 +4,8 @@ import type {
   NotificationPayload,
 } from '@kodem/contracts';
 import { createId } from '@kodem/contracts';
-import { Prisma, getPrismaClient } from '@kodem/database';
+import { AgentSettingsRepository, Prisma, getPrismaClient } from '@kodem/database';
+import { agentGate } from '@kodem/platform/agent';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { PrismaEventStore } from '@kodem/database';
 import { MailRouter } from '@kodem/platform/notifications';
@@ -43,6 +44,22 @@ export class ConversationIngestService {
   private readonly db = getPrismaClient();
   private readonly eventBus = new KodemEventBus(new PrismaEventStore());
   private readonly mail = new MailRouter();
+  private readonly agentSettings = new AgentSettingsRepository();
+
+  /**
+   * When the agent answers this channel, a new contact's lead waits until the
+   * agent has collected enough details (or hands the conversation to a human),
+   * instead of an empty lead on the first message.
+   */
+  private async agentHandlesLeads(input: IngestConversationInput): Promise<boolean> {
+    if (input.direction !== 'inbound') return false;
+    try {
+      const settings = await this.agentSettings.find(input.workspaceId);
+      return agentGate({ settings, channel: input.channel, conversationStatus: 'active' }).reply;
+    } catch {
+      return false;
+    }
+  }
 
   async ingest(input: IngestConversationInput): Promise<IngestConversationResult> {
     const externalMessageId = input.externalMessageId.trim();
@@ -51,12 +68,17 @@ export class ConversationIngestService {
       throw new Error('external message id and thread key are required');
     }
 
+    const deferLead = await this.agentHandlesLeads(input);
     const committed = await this.db.$transaction((tx) =>
-      this.ingestInTransaction(tx, {
-        ...input,
-        externalMessageId,
-        externalThreadKey,
-      }),
+      this.ingestInTransaction(
+        tx,
+        {
+          ...input,
+          externalMessageId,
+          externalThreadKey,
+        },
+        deferLead,
+      ),
     );
 
     if (!committed.duplicate && committed.createdLead && committed.leadEvent) {
@@ -123,6 +145,7 @@ export class ConversationIngestService {
   private async ingestInTransaction(
     tx: Tx,
     input: IngestConversationInput,
+    deferLead = false,
   ): Promise<CommittedIngest> {
     const existing = await tx.conversationMessage.findUnique({
       where: {
@@ -191,9 +214,25 @@ export class ConversationIngestService {
       orderBy: { updatedAt: 'desc' },
     });
 
+    // The agent only answers active conversations; a thread a human took over
+    // gets its lead the usual way.
+    const thread = deferLead
+      ? await tx.conversation.findUnique({
+          where: {
+            workspaceId_channel_externalThreadKey: {
+              workspaceId: input.workspaceId,
+              channel: input.channel,
+              externalThreadKey: input.externalThreadKey,
+            },
+          },
+          select: { agentStatus: true },
+        })
+      : null;
+    const waitForAgent = deferLead && (!thread || thread.agentStatus === 'active');
+
     let lead = existingLead;
     let createdLead = false;
-    if (!lead) {
+    if (!lead && !waitForAgent) {
       lead = await tx.crmLead.create({
         data: {
           id: createId('lead'),
@@ -226,7 +265,7 @@ export class ConversationIngestService {
         id: createId('cnv'),
         workspaceId: input.workspaceId,
         contactId: contact.id,
-        leadId: lead.id,
+        leadId: lead?.id ?? null,
         channel: input.channel,
         externalThreadKey: input.externalThreadKey,
         subject: optionalTrim(input.subject) ?? null,
@@ -247,7 +286,7 @@ export class ConversationIngestService {
       },
     });
 
-    if (!conversation.leadId) {
+    if (!conversation.leadId && lead) {
       await tx.conversation.update({
         where: { id: conversation.id },
         data: { leadId: lead.id },
@@ -270,7 +309,7 @@ export class ConversationIngestService {
 
     let outboxId: string | undefined;
     let notification: NotificationPayload | undefined;
-    if (createdLead) {
+    if (createdLead && lead) {
       const workspace = await tx.workspace.findUnique({
         where: { id: input.workspaceId },
         include: { owner: { select: { email: true } } },
@@ -308,11 +347,11 @@ export class ConversationIngestService {
       conversationId: conversation.id,
       messageId: message.id,
       contactId: contact.id,
-      leadId: lead.id,
+      leadId: lead?.id,
       createdLead,
       outboxId,
       notification,
-      leadEvent: createdLead
+      leadEvent: createdLead && lead
         ? {
             leadId: lead.id,
             name: lead.name,

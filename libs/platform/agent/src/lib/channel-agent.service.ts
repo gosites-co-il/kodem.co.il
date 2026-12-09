@@ -6,9 +6,11 @@ import {
   type EventType,
   type LLMProvider,
   type MessagingSendResult,
+  type NotificationPayload,
   type WorkspaceId,
 } from '@kodem/contracts';
 import {
+  AgentLeadRepository,
   AgentSettingsRepository,
   BusinessProfileRepository,
   BusinessReportRepository,
@@ -19,6 +21,7 @@ import { AgentEngine } from '@kodem/engines/agent';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { defaultLLMProvider, withUsageMeter } from '@kodem/platform/ai';
 import { ChannelService } from '@kodem/platform/channels';
+import { MailRouter } from '@kodem/platform/notifications';
 import { UsageService } from '@kodem/platform/usage';
 import { agentGate, type AgentGateReason } from './agent-gate';
 import { agentBusinessFacts } from './business-facts';
@@ -35,7 +38,7 @@ export type AgentSender = (
 
 export type ChannelAgentOutcome =
   | { status: 'skipped'; reason: AgentGateReason | 'not_found' | 'not_inbound' | 'superseded' | 'already_replied' }
-  | { status: 'replied'; handoff: boolean; grounded: boolean; messageId: string };
+  | { status: 'replied'; handoff: boolean; grounded: boolean; messageId: string; leadCreated: boolean };
 
 export interface InboundMessageRef {
   workspaceId: WorkspaceId;
@@ -52,6 +55,8 @@ type Deps = {
   profiles: Pick<BusinessProfileRepository, 'findByWorkspace'>;
   reports: Pick<BusinessReportRepository, 'findByWorkspace'>;
   send: AgentSender;
+  leads: Pick<AgentLeadRepository, 'capture'>;
+  notify: (payload: NotificationPayload) => Promise<void>;
   llm: LLMProvider;
   usage: Pick<UsageService, 'assertAndTrack'>;
   emit: (event: { type: EventType; workspaceId: WorkspaceId; payload: Record<string, unknown> }) => Promise<unknown>;
@@ -71,12 +76,29 @@ function defaultDeps(): Deps {
       if (channel === 'telegram') return { success: false, message: 'Telegram is not connected yet' };
       return channels.sendMessaging(workspaceId, channel, { to, body });
     },
+    leads: new AgentLeadRepository(),
+    notify: async (payload) => {
+      await new MailRouter().deliver(payload);
+    },
     llm: defaultLLMProvider,
     usage: new UsageService(),
     emit: (event) => bus.emit(event),
     env: process.env,
     now: () => new Date(),
   };
+}
+
+/**
+ * A lead is worth creating once the customer said what they want and we can
+ * reach them (WhatsApp always gives the phone), or when a human takes over.
+ */
+export function leadIsReady(
+  result: Pick<AgentTurnResult, 'lead' | 'handoff'>,
+  channel: string,
+): boolean {
+  if (result.handoff) return true;
+  const { need, name, phone } = result.lead;
+  return Boolean(need && (name || phone || channel === 'whatsapp'));
 }
 
 /** The customer's id in the channel: thread keys are "<account>:<customer>". */
@@ -147,6 +169,7 @@ export class ChannelAgentService {
     });
     if (result.handoff) await d.threads.setStatus(workspaceId, conversationId, 'handoff');
 
+
     await d.emit({
       type: EVENT_TYPES.MESSAGE_SENT,
       workspaceId,
@@ -160,7 +183,55 @@ export class ChannelAgentService {
       },
     });
 
-    return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId };
+    const leadCreated = await this.captureLead(ref, channel, to, result, Boolean(thread.conversation.leadId));
+
+    return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId, leadCreated };
+  }
+
+  /** Create the lead when it is ready, or keep filling an existing one. */
+  private async captureLead(
+    ref: InboundMessageRef,
+    channel: AgentChannel,
+    recipient: string,
+    result: AgentTurnResult,
+    hasLead: boolean,
+  ): Promise<boolean> {
+    const d = this.deps;
+    const details = {
+      ...result.lead,
+      phone: result.lead.phone ?? (channel === 'whatsapp' ? recipient : undefined),
+    };
+    const hasDetails = Boolean(details.name || details.need || details.phone);
+    if (hasLead ? !hasDetails : !leadIsReady(result, channel)) return false;
+
+    const lead = await d.leads.capture(ref.workspaceId, ref.conversationId, { ...details, channel });
+    if (!lead?.created) return false;
+
+    await d.emit({
+      type: EVENT_TYPES.LEAD_CREATED,
+      workspaceId: ref.workspaceId,
+      payload: { leadId: lead.leadId, name: lead.name, status: lead.status, source: lead.source, by: 'agent' },
+    });
+    if (lead.ownerEmail) {
+      try {
+        await d.notify({
+          type: 'system.notification',
+          to: lead.ownerEmail,
+          subject: result.handoff ? `ליד חדש מחכה לך: ${lead.name}` : `ליד חדש מהסוכן: ${lead.name}`,
+          workspaceId: ref.workspaceId,
+          data: {
+            name: lead.name,
+            channel,
+            leadId: lead.leadId,
+            conversationId: ref.conversationId,
+            need: details.need ?? '',
+          },
+        });
+      } catch (err) {
+        console.error('[agent] lead notification failed', err);
+      }
+    }
+    return true;
   }
 
   private async decide(

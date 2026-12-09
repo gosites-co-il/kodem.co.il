@@ -153,6 +153,108 @@ export class ConversationAgentRepository {
   }
 }
 
+/** Lead details the agent collected, ready to store. */
+export interface AgentLeadCapture {
+  name?: string;
+  phone?: string;
+  need?: string;
+  channel: string;
+}
+
+export interface AgentLeadResult {
+  leadId: string;
+  created: boolean;
+  name: string;
+  status: string;
+  source: string | null;
+  ownerEmail?: string;
+}
+
+/** The generic contact name used before a customer gives theirs. */
+const PLACEHOLDER_NAME = 'איש קשר';
+
+export class AgentLeadRepository {
+  private readonly db = getPrismaClient();
+
+  /**
+   * Create the conversation's lead from what the agent collected, or fill in
+   * the existing one. Never overwrites a name or phone the business already
+   * has; the need is added to the notes once.
+   */
+  async capture(
+    workspaceId: WorkspaceId,
+    conversationId: string,
+    details: AgentLeadCapture,
+  ): Promise<AgentLeadResult | null> {
+    return this.db.$transaction(async (tx) => {
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, workspaceId },
+        select: { leadId: true, contact: { select: { id: true, name: true, phone: true } } },
+      });
+      if (!conversation) return null;
+      const contact = conversation.contact;
+      const name = details.name?.trim();
+      const phone = details.phone?.trim();
+      const need = details.need?.trim();
+
+      if (name && contact.name === PLACEHOLDER_NAME) {
+        await tx.crmContact.update({ where: { id: contact.id }, data: { name } });
+      }
+      if (phone && !contact.phone) {
+        await tx.crmContact.update({ where: { id: contact.id }, data: { phone } });
+      }
+
+      const needNote = need ? `צורך (מהסוכן): ${need}` : undefined;
+      const existing = conversation.leadId
+        ? await tx.crmLead.findFirst({ where: { id: conversation.leadId, workspaceId } })
+        : null;
+
+      if (existing) {
+        const data: { name?: string; phone?: string; notes?: string } = {};
+        if (name && existing.name === PLACEHOLDER_NAME) data.name = name;
+        if (phone && !existing.phone) data.phone = phone;
+        if (needNote && !existing.notes?.includes(needNote)) {
+          data.notes = existing.notes ? `${existing.notes}
+${needNote}` : needNote;
+        }
+        const lead = Object.keys(data).length
+          ? await tx.crmLead.update({ where: { id: existing.id }, data })
+          : existing;
+        return { leadId: lead.id, created: false, name: lead.name, status: lead.status, source: lead.source };
+      }
+
+      const lead = await tx.crmLead.create({
+        data: {
+          id: createId('lead'),
+          workspaceId,
+          contactId: contact.id,
+          name: name || contact.name,
+          phone: phone || contact.phone,
+          source: details.channel,
+          status: 'new',
+          notes: needNote ?? null,
+        },
+      });
+      await tx.conversation.updateMany({
+        where: { id: conversationId, workspaceId },
+        data: { leadId: lead.id },
+      });
+      const workspace = await tx.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { owner: { select: { email: true } } },
+      });
+      return {
+        leadId: lead.id,
+        created: true,
+        name: lead.name,
+        status: lead.status,
+        source: lead.source,
+        ownerEmail: workspace?.owner.email?.trim() || undefined,
+      };
+    });
+  }
+}
+
 export interface AgentThreadMessage {
   id: string;
   direction: string;

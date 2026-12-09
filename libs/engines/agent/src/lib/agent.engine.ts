@@ -50,6 +50,10 @@ const HANDOFF_PATTERN = /נציג|בן אדם|אדם אמיתי|לדבר עם מ
 const PHONE_PATTERN = /(?:\+972[-\s]?|0)(?:5\d|[2-489]|7\d)[-\s]?\d{3}[-\s]?\d{4}/;
 const NAME_PATTERN = /(?:קוראים לי|שמי|השם שלי|my name is)\s+([֐-׿A-Za-z]{2,}(?:\s+[֐-׿A-Za-z]{2,})?)/i;
 
+/** The customer wants something from the business, not just information. */
+const INTENT_PATTERN =
+  /רוצה|רוצים|מחפש|מחפשת|מחפשים|צריך|צריכה|צריכים|מעוניין|מעוניינת|מעוניינים|לקבוע|להזמין|הזמנה|הצעת מחיר|תור |תור$|לתאם|פגישה|interested|looking for|need|book|quote/i;
+
 /** Deterministic lead details from the customer's own words. */
 export function extractLeadDetails(customerTexts: string[]): AgentLeadDetails {
   const lead: AgentLeadDetails = {};
@@ -59,7 +63,7 @@ export function extractLeadDetails(customerTexts: string[]): AgentLeadDetails {
     const name = text.match(NAME_PATTERN)?.[1];
     if (name && !lead.name) lead.name = name.trim();
   }
-  const need = customerTexts.find((t) => t.trim().length >= 8 && !PHONE_PATTERN.test(t));
+  const need = customerTexts.find((t) => INTENT_PATTERN.test(t) && !PHONE_PATTERN.test(t));
   if (need) lead.need = need.trim().slice(0, 200);
   return lead;
 }
@@ -293,6 +297,7 @@ function systemPrompt(input: AgentTurnInput): string {
     'ענה רק אם אתה בטוח לגמרי שהתשובה מופיעה בידע. אם לא, או אם רק חלק מהשאלה מכוסה, סמן kind="unknown".',
     'kind: "answer" לתשובה עובדתית מהידע (ציין ב-sources מאילו מפתחות לקחת), "social" לברכה או שאלת הבהרה בלי טענה עובדתית, "unknown" כשאין מידע מתאים, "handoff" כשהלקוח מבקש אדם.',
     'כשמתאים, בקש בנימוס שם ומספר טלפון כדי שיחזרו ללקוח.',
+    'lead.need: מלא רק כשהלקוח הביע רצון לקבל שירות או מוצר (למשל "רוצה לקבוע תור לתספורת"), לא בשאלת מידע כללית. lead.name ו-lead.phone רק אם הלקוח כתב אותם.',
     input.business.instructions ? `הנחיות נוספות מבעל העסק:\n${input.business.instructions}` : '',
     `הידע על העסק:\n${knowledgeBrief(input)}`,
     'החזר JSON בלבד, בלי טקסט נוסף, במבנה:',

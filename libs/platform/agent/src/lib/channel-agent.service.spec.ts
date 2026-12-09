@@ -6,10 +6,11 @@ import {
   type BusinessProfile,
   type WorkspaceId,
 } from '@kodem/contracts';
-import type { AgentThread } from '@kodem/database';
+import type { AgentLeadCapture, AgentThread } from '@kodem/database';
 import {
   AGENT_MAX_REPLIES_PER_HOUR,
   ChannelAgentService,
+  leadIsReady,
   recipientFromThreadKey,
 } from './channel-agent.service';
 
@@ -52,7 +53,16 @@ function thread(messages: Partial<AgentThread['messages'][number]>[], agentStatu
   };
 }
 
-function setup(opts: { thread: AgentThread; settings?: AgentSettings; replied?: boolean; recent?: number; env?: NodeJS.ProcessEnv }) {
+function setup(opts: {
+  thread: AgentThread;
+  settings?: AgentSettings;
+  replied?: boolean;
+  recent?: number;
+  env?: NodeJS.ProcessEnv;
+  leadExists?: boolean;
+}) {
+  const captured: AgentLeadCapture[] = [];
+  const notified: string[] = [];
   const sent: { to: string; body: string }[] = [];
   const appended: Record<string, unknown>[] = [];
   const statuses: string[] = [];
@@ -74,6 +84,22 @@ function setup(opts: { thread: AgentThread; settings?: AgentSettings; replied?: 
     },
     profiles: { findByWorkspace: async () => profile },
     reports: { findByWorkspace: async () => null },
+    leads: {
+      capture: async (_w, _c, details) => {
+        captured.push(details);
+        return {
+          leadId: 'lead_1',
+          created: !opts.leadExists,
+          name: details.name ?? 'איש קשר',
+          status: 'new',
+          source: details.channel,
+          ownerEmail: 'owner@example.test',
+        };
+      },
+    },
+    notify: async (payload) => {
+      notified.push(payload.subject ?? '');
+    },
     send: async (_w, _c, to, body) => {
       sent.push({ to, body });
       return { success: true, messageId: 'wamid.1' };
@@ -85,7 +111,7 @@ function setup(opts: { thread: AgentThread; settings?: AgentSettings; replied?: 
     },
     env: opts.env ?? {},
   });
-  return { service, sent, appended, statuses, events };
+  return { service, sent, appended, statuses, events, captured, notified };
 }
 
 const ref = { workspaceId: ws, conversationId: 'cnv_1', messageId: 'msg_1' };
@@ -99,6 +125,29 @@ describe('ChannelAgentService', () => {
     expect(t.appended[0]).toMatchObject({ replyTo: 'msg_1', grounded: true });
     expect(t.statuses).toEqual([]);
     expect(t.events).toEqual(['message.sent']);
+    expect(t.captured).toEqual([]);
+  });
+
+  it('creates a lead once the customer says what they want, and tells the owner', async () => {
+    const t = setup({
+      thread: thread([{ body: 'קוראים לי יוסי' }, { body: 'אני רוצה לקבוע תור לתספורת' }]),
+    });
+    const out = await t.service.handleInbound({ ...ref, messageId: 'msg_2' });
+    expect(out).toMatchObject({ status: 'replied', leadCreated: true });
+    expect(t.captured[0]).toMatchObject({
+      name: 'יוסי',
+      need: 'אני רוצה לקבוע תור לתספורת',
+      phone: '972521234567',
+      channel: 'whatsapp',
+    });
+    expect(t.events).toEqual(['message.sent', 'lead.created']);
+    expect(t.notified).toEqual(['ליד חדש מחכה לך: יוסי']);
+  });
+
+  it('creates a lead when the conversation goes to a human', async () => {
+    const t = setup({ thread: thread([{ body: 'יש לכם חניה?' }]) });
+    const out = await t.service.handleInbound(ref);
+    expect(out).toMatchObject({ handoff: true, leadCreated: true });
   });
 
   it('sends the handoff message and hands off when it does not know', async () => {
@@ -138,6 +187,14 @@ describe('ChannelAgentService', () => {
     const t = setup(opts);
     expect(await t.service.handleInbound(ref)).toEqual({ status: 'skipped', reason });
     expect(t.sent).toEqual([]);
+  });
+
+  it('decides when a lead is ready', () => {
+    expect(leadIsReady({ handoff: false, lead: { need: 'רוצה תור' } }, 'whatsapp')).toBe(true);
+    expect(leadIsReady({ handoff: false, lead: { need: 'רוצה תור' } }, 'instagram')).toBe(false);
+    expect(leadIsReady({ handoff: false, lead: { need: 'רוצה תור', name: 'דנה' } }, 'instagram')).toBe(true);
+    expect(leadIsReady({ handoff: false, lead: { name: 'דנה' } }, 'whatsapp')).toBe(false);
+    expect(leadIsReady({ handoff: true, lead: {} }, 'instagram')).toBe(true);
   });
 
   it('reads the customer id from the thread key', () => {
