@@ -1,6 +1,7 @@
 import {
   AGENT_MAX_HISTORY,
   AGENT_MAX_MESSAGE_LENGTH,
+  DEFAULT_HANDOFF_MESSAGE,
   extractJson,
   isStubLLM,
   type AgentLeadDetails,
@@ -162,17 +163,32 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
       answered: true,
       missingTopics: [],
       handoff: true,
+      grounded: false,
+      sources: [],
     };
   }
 
   const faq = matchFaq(input.knowledge, message);
-  if (faq) return { ...base, reply: faq, answered: true, missingTopics: [], handoff: false };
+  if (faq) {
+    return { ...base, reply: faq, answered: true, missingTopics: [], handoff: false, grounded: true, sources: ['faqs'] };
+  }
 
   const topics = TOPIC_PATTERNS.filter(([, re]) => re.test(message)).map(([t]) => t);
-  const answers = topics.map((t) => topicAnswer(input, t)).filter((a): a is string => Boolean(a));
+  const found = topics
+    .map((topic) => ({ topic, text: topicAnswer(input, topic) }))
+    .filter((a): a is { topic: KnowledgeTopic; text: string } => Boolean(a.text));
   const missing = topics.filter((t) => !hasTopic(input.knowledge, t));
-  if (answers.length) {
-    return { ...base, reply: answers.join('\n\n'), answered: true, missingTopics: missing, handoff: false };
+  // Every topic asked about must be covered: a partial answer is not certain.
+  if (found.length && missing.length === 0) {
+    return {
+      ...base,
+      reply: found.map((a) => a.text).join('\n\n'),
+      answered: true,
+      missingTopics: [],
+      handoff: false,
+      grounded: true,
+      sources: found.map((a) => a.topic),
+    };
   }
 
   const services = input.business.services.slice(0, 4);
@@ -183,6 +199,8 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
       answered: true,
       missingTopics: [],
       handoff: false,
+      grounded: true,
+      sources: ['services'],
     };
   }
 
@@ -193,6 +211,8 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
       answered: true,
       missingTopics: [],
       handoff: false,
+      grounded: true,
+      sources: [],
     };
   }
 
@@ -202,12 +222,42 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
     answered: false,
     missingTopics: missing,
     handoff: true,
+    grounded: false,
+    sources: [],
   };
 }
 
 // ---------------------------------------------------------------------------
 // Model answerer
 // ---------------------------------------------------------------------------
+
+/** Knowledge keys the model may cite, mapped to whether the business has them. */
+export function availableSources(input: AgentTurnInput): Set<string> {
+  const b = input.business;
+  const k = input.knowledge;
+  const has: Record<string, boolean> = {
+    description: Boolean(b.description),
+    services: b.services.length > 0,
+    phones: b.phones.length > 0,
+    emails: b.emails.length > 0,
+    addresses: b.addresses.length > 0,
+    website: Boolean(b.website),
+    instructions: Boolean(b.instructions),
+  };
+  for (const topic of KNOWLEDGE_TOPICS) has[topic] = hasTopic(k, topic);
+  return new Set(Object.keys(has).filter((key) => has[key]));
+}
+
+const SOURCE_KEYS = [
+  'description',
+  'services',
+  'phones',
+  'emails',
+  'addresses',
+  'website',
+  'instructions',
+  ...KNOWLEDGE_TOPICS,
+];
 
 function knowledgeBrief(input: AgentTurnInput): string {
   const b = input.business;
@@ -239,13 +289,14 @@ function systemPrompt(input: AgentTurnInput): string {
   return [
     `אתה הסוכן הדיגיטלי של "${input.business.name}" ועונה ללקוחות בהודעות (כמו WhatsApp).`,
     `סגנון: ${tone}. ענה בשפה שבה הלקוח כתב, בקצרה (עד 3 משפטים).`,
-    'ענה רק ממה שמופיע בידע למטה. אל תמציא מחירים, שעות, כתובות או הבטחות.',
-    'אם אין לך תשובה, אמור בכנות שתעביר את השאלה לבעל העסק, וסמן answered=false.',
+    'ענה רק ממה שמופיע בידע למטה. אל תמציא מחירים, שעות, כתובות, זמינות או הבטחות, ואל תשלים ידע כללי.',
+    'ענה רק אם אתה בטוח לגמרי שהתשובה מופיעה בידע. אם לא, או אם רק חלק מהשאלה מכוסה, סמן kind="unknown".',
+    'kind: "answer" לתשובה עובדתית מהידע (ציין ב-sources מאילו מפתחות לקחת), "social" לברכה או שאלת הבהרה בלי טענה עובדתית, "unknown" כשאין מידע מתאים, "handoff" כשהלקוח מבקש אדם.',
     'כשמתאים, בקש בנימוס שם ומספר טלפון כדי שיחזרו ללקוח.',
     input.business.instructions ? `הנחיות נוספות מבעל העסק:\n${input.business.instructions}` : '',
     `הידע על העסק:\n${knowledgeBrief(input)}`,
     'החזר JSON בלבד, בלי טקסט נוסף, במבנה:',
-    `{"reply": string, "answered": boolean, "handoff": boolean, "missingTopics": string[] (מתוך: ${KNOWLEDGE_TOPICS.join(', ')}), "lead": {"name"?: string, "phone"?: string, "need"?: string}}`,
+    `{"kind": "answer" | "social" | "unknown" | "handoff", "reply": string, "sources": string[] (מתוך: ${SOURCE_KEYS.join(', ')}), "missingTopics": string[] (מתוך: ${KNOWLEDGE_TOPICS.join(', ')}), "lead": {"name"?: string, "phone"?: string, "need"?: string}}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -259,18 +310,32 @@ function str(v: unknown, max = 500): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
 }
 
-/** Validate the model's JSON; undefined means use the fallback. */
-export function parseAgentOutput(raw: string, fallbackLead: AgentLeadDetails): AgentTurnResult | undefined {
+/**
+ * Validate the model's JSON; undefined means use the fallback. A factual
+ * answer counts as grounded only when it cites sources the business has.
+ */
+export function parseAgentOutput(
+  raw: string,
+  fallbackLead: AgentLeadDetails,
+  available: Set<string> = new Set(),
+): AgentTurnResult | undefined {
   const value = extractJson(raw);
   if (!isRecord(value)) return undefined;
   const reply = str(value['reply'], 2000);
   if (!reply) return undefined;
+  const kind = value['kind'];
+  if (kind !== 'answer' && kind !== 'social' && kind !== 'unknown' && kind !== 'handoff') return undefined;
   const lead = isRecord(value['lead']) ? value['lead'] : {};
   const topics = Array.isArray(value['missingTopics']) ? value['missingTopics'] : [];
+  const cited = Array.isArray(value['sources']) ? value['sources'] : [];
+  const sources = [...new Set(cited.filter((s): s is string => typeof s === 'string' && available.has(s)))];
+  const grounded = kind === 'social' || (kind === 'answer' && sources.length > 0);
   return {
     reply,
-    answered: value['answered'] !== false,
-    handoff: value['handoff'] === true,
+    answered: kind === 'answer' || kind === 'social',
+    handoff: kind === 'handoff' || kind === 'unknown',
+    grounded,
+    sources,
     missingTopics: topics.filter((t): t is KnowledgeTopic =>
       typeof t === 'string' && (KNOWLEDGE_TOPICS as readonly string[]).includes(t),
     ),
@@ -284,12 +349,27 @@ export function parseAgentOutput(raw: string, fallbackLead: AgentLeadDetails): A
   };
 }
 
+/**
+ * The certainty rule: anything not grounded, or any handoff, is replaced by
+ * the handoff message so a customer never receives a guess.
+ */
+export function applyCertaintyRule(result: AgentTurnResult, handoffMessage: string): AgentTurnResult {
+  if (result.grounded && !result.handoff) return result;
+  return { ...result, reply: handoffMessage, answered: false, handoff: true, grounded: false };
+}
+
 export class AgentEngine {
   readonly name = 'agent';
 
   constructor(private readonly llm: LLMProvider) {}
 
-  async reply(raw: AgentTurnInput): Promise<AgentTurnResult> {
+  /** Reply with the certainty rule applied. */
+  async reply(raw: AgentTurnInput, handoffMessage = DEFAULT_HANDOFF_MESSAGE): Promise<AgentTurnResult> {
+    return applyCertaintyRule(await this.draft(raw), handoffMessage);
+  }
+
+  /** The agent's own answer, before the certainty rule. */
+  async draft(raw: AgentTurnInput): Promise<AgentTurnResult> {
     const input: AgentTurnInput = {
       ...raw,
       message: raw.message.trim().slice(0, AGENT_MAX_MESSAGE_LENGTH),
@@ -309,7 +389,7 @@ export class AgentEngine {
 
     try {
       const raw = await this.llm.complete(messages, { model: 'fast', temperature: 0.3, maxTokens: 600 });
-      return parseAgentOutput(raw, fallback.lead) ?? fallback;
+      return parseAgentOutput(raw, fallback.lead, availableSources(input)) ?? fallback;
     } catch {
       return fallback;
     }

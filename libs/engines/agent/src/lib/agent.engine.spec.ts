@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HANDOFF_MESSAGE,
   emptyBusinessKnowledge,
   STUB_LLM_NAME,
   type AgentTurnInput,
@@ -81,10 +82,43 @@ describe('AgentEngine', () => {
     expect(res.source).toBe('fallback');
   });
 
-  it('returns the validated model answer', async () => {
-    const llm = fake('```json\n{"reply":"פתוחים עד 18:00","answered":true,"handoff":false,"missingTopics":["tone","bogus"],"lead":{"name":"דנה"}}\n```');
+  it('sends a grounded model answer', async () => {
+    const llm = fake(
+      '```json\n{"kind":"answer","reply":"פתוחים עד 18:00","sources":["openingHours","bogus"],"missingTopics":["tone","bogus"],"lead":{"name":"דנה"}}\n```',
+    );
     const res = await new AgentEngine(llm).reply(input('עד מתי פתוח?'));
-    expect(res).toMatchObject({ reply: 'פתוחים עד 18:00', source: 'ai', missingTopics: ['tone'], lead: { name: 'דנה' } });
+    expect(res).toMatchObject({
+      reply: 'פתוחים עד 18:00',
+      source: 'ai',
+      grounded: true,
+      sources: ['openingHours'],
+      missingTopics: ['tone'],
+      lead: { name: 'דנה' },
+    });
+  });
+
+  it('replaces an answer without a real source by the handoff message', async () => {
+    const uncited = fake('{"kind":"answer","reply":"יש חניה חינם","sources":[]}');
+    const invented = fake('{"kind":"answer","reply":"אפשר לשלם בביט","sources":["paymentMethods"]}');
+    for (const llm of [uncited, invented]) {
+      const res = await new AgentEngine(llm).reply(input('יש חניה?'));
+      expect(res).toMatchObject({ reply: DEFAULT_HANDOFF_MESSAGE, handoff: true, grounded: false });
+    }
+  });
+
+  it('sends the handoff message when the model does not know, with a custom text', async () => {
+    const res = await new AgentEngine(fake('{"kind":"unknown","reply":"לא יודע"}')).reply(input('יש חניה?'), 'נחזור אליכם');
+    expect(res.reply).toBe('נחזור אליכם');
+  });
+
+  it('allows greetings without sources', async () => {
+    const res = await new AgentEngine(fake('{"kind":"social","reply":"שלום! במה אפשר לעזור?"}')).reply(input('היי'));
+    expect(res.reply).toBe('שלום! במה אפשר לעזור?');
+  });
+
+  it('does not send a partial answer', async () => {
+    const res = await new AgentEngine(stub).reply(input('מה שעות הפעילות ואפשר לשלם באשראי?'));
+    expect(res).toMatchObject({ reply: DEFAULT_HANDOFF_MESSAGE, missingTopics: ['paymentMethods'] });
   });
 
   it('falls back on a model error or bad output', async () => {
@@ -93,7 +127,7 @@ describe('AgentEngine', () => {
   });
 
   it('prefers the regex phone over the model', () => {
-    const res = parseAgentOutput('{"reply":"x","lead":{"phone":"123"}}', { phone: '0521234567' });
+    const res = parseAgentOutput('{"kind":"social","reply":"x","lead":{"phone":"123"}}', { phone: '0521234567' });
     expect(res?.lead.phone).toBe('0521234567');
   });
 });

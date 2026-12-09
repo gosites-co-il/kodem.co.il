@@ -11,12 +11,26 @@ import {
   getPrismaClient,
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
+import { ChannelAgentService } from '@kodem/platform/agent';
 import { WorkspaceSetupService } from '@kodem/platform/workspace';
 import {
   toInsight,
   toRecommendation,
   prioritize,
 } from '@kodem/workspace/bkm';
+
+const MESSAGE_EVENTS = new Set<string>([
+  EVENT_TYPES.MESSAGE_SENT,
+  EVENT_TYPES.MESSAGE_FAILED,
+  EVENT_TYPES.CONVERSATION_CREATED,
+  EVENT_TYPES.CONVERSATION_UPDATED,
+]);
+
+function payloadString(payload: unknown, key: string): string | undefined {
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  const value = (payload as Record<string, unknown>)[key];
+  return typeof value === 'string' && value ? value : undefined;
+}
 
 @Injectable()
 export class EventProcessorService implements OnModuleInit {
@@ -28,6 +42,7 @@ export class EventProcessorService implements OnModuleInit {
   private readonly recommendationRepo = new RecommendationRepository();
   private readonly channelRepo = new WorkspaceChannelRepository();
   private readonly setupService = new WorkspaceSetupService();
+  private readonly channelAgent = new ChannelAgentService();
   private interval?: ReturnType<typeof setInterval>;
   private processing = false;
 
@@ -56,6 +71,23 @@ export class EventProcessorService implements OnModuleInit {
     }
   }
 
+  /** The channel agent answers a new customer message (when it is on). */
+  private async answerInbound(event: KodemEvent): Promise<void> {
+    const conversationId = payloadString(event.payload, 'conversationId');
+    const messageId = payloadString(event.payload, 'messageId');
+    if (!conversationId || !messageId) return;
+    const outcome = await this.channelAgent.handleInbound({
+      workspaceId: event.workspaceId,
+      conversationId,
+      messageId,
+    });
+    if (outcome.status === 'replied') {
+      this.logger.log(
+        `Agent replied in ${conversationId} (handoff=${outcome.handoff}, grounded=${outcome.grounded})`,
+      );
+    }
+  }
+
   private async processEvent(event: KodemEvent): Promise<void> {
     await this.eventStore.markProcessing(event.id);
 
@@ -71,6 +103,19 @@ export class EventProcessorService implements OnModuleInit {
         this.logger.log(
           `Processed ${event.type} for workspace ${event.workspaceId}`,
         );
+        return;
+      }
+
+      if (event.type === EVENT_TYPES.MESSAGE_RECEIVED) {
+        await this.answerInbound(event);
+        await this.eventStore.markCompleted(event.id);
+        return;
+      }
+
+      // Message traffic does not change the business picture: skip the
+      // insight pipeline for it.
+      if (MESSAGE_EVENTS.has(event.type)) {
+        await this.eventStore.markCompleted(event.id);
         return;
       }
 

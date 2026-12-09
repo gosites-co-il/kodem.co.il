@@ -45,6 +45,14 @@ export interface AgentTurnResult {
   /** The agent wants a human to take over. */
   handoff: boolean;
   lead: AgentLeadDetails;
+  /**
+   * The reply rests on facts Kodem actually has (or is a greeting/clarifying
+   * question with no factual claim). Ungrounded replies are never sent to a
+   * customer: the handoff message goes instead.
+   */
+  grounded: boolean;
+  /** Knowledge the reply used, e.g. "openingHours", "faqs", "phones". */
+  sources: string[];
   /** "ai" when the model answered, "fallback" for the keyword answerer. */
   source: 'ai' | 'fallback';
 }

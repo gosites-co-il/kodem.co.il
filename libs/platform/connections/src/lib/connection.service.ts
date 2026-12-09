@@ -30,6 +30,7 @@ import {
   CrmContactRepository,
   PrismaEventStore,
   WorkspaceConnectionRepository,
+  AgentSettingsRepository,
 } from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import {
@@ -187,6 +188,9 @@ function resolveImportColumns(
   return out;
 }
 
+/** Integrations whose messages the AI agent answers. */
+const AGENT_INTEGRATIONS = new Set<string>(['whatsapp', 'instagram', 'facebook']);
+
 export class ConnectionService {
   private readonly connections = new WorkspaceConnectionRepository();
   private readonly credentials = new ConnectionCredentialRepository();
@@ -194,6 +198,7 @@ export class ConnectionService {
   private readonly store = new ConnectionCredentialsStore();
   private readonly eventBus = new KodemEventBus(new PrismaEventStore());
   private readonly audit = new AuditService();
+  private readonly agentSettings = new AgentSettingsRepository();
 
   async listCatalog(
     workspaceId: WorkspaceId,
@@ -624,6 +629,19 @@ export class ConnectionService {
         provider: input.provider,
       },
     });
+
+    // First messaging channel for a workspace that never configured the
+    // agent: turn it on. Workspaces that switched it off are left alone.
+    if (
+      input.auditAction === 'connection.connected' &&
+      AGENT_INTEGRATIONS.has(input.integrationId)
+    ) {
+      try {
+        await this.agentSettings.enableIfNew(input.workspaceId);
+      } catch (err) {
+        console.error('[connections] enabling the agent failed', err);
+      }
+    }
 
     return { success: true, code: 'ok', connection };
   }

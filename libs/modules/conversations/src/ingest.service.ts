@@ -76,6 +76,24 @@ export class ConversationIngestService {
       }
     }
 
+    // A new inbound message is what the channel agent answers (in the worker).
+    if (!committed.duplicate && input.direction === 'inbound') {
+      try {
+        await this.eventBus.emit({
+          type: EVENT_TYPES.MESSAGE_RECEIVED,
+          workspaceId: input.workspaceId,
+          payload: {
+            conversationId: committed.conversationId,
+            messageId: committed.messageId,
+            channel: input.channel,
+            messageType: input.messageType,
+          },
+        });
+      } catch (err) {
+        console.error('[conversations] message.received emit failed', err);
+      }
+    }
+
     if (committed.outboxId && committed.notification) {
       try {
         await this.mail.deliver(committed.notification);
