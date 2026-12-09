@@ -1,0 +1,16 @@
+{
+  "name": "engines-agent",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/engines/agent/src",
+  "projectType": "library",
+  "tags": ["scope:engine", "type:feature"],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/engines/agent"],
+      "options": {
+        "jestConfig": "libs/engines/agent/jest.config.cts"
+      }
+    }
+  }
+}

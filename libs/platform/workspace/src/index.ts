@@ -13,3 +13,4 @@ export * from './lib/profile-record';
 export * from './lib/business-profile-sync.service';
 export * from './lib/signup-workspace.service';
 export * from './lib/signup-workspace.factory';
+export * from './lib/agent-try.service';

@@ -1,4 +1,6 @@
 import type {
+  AgentMessage,
+  AgentTurnResult,
   AdvanceSetupInput,
   AuthResult,
   GuestSetupResult,
@@ -646,6 +648,13 @@ export const api = {
     return request<SetupStateResponse>('/workspace/setup/complete', {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  },
+
+  tryAgent(message: string, history: AgentMessage[]) {
+    return request<AgentTurnResult>('/workspace/agent/try', {
+      method: 'POST',
+      body: JSON.stringify({ message, history }),
     });
   },
 

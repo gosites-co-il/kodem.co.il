@@ -38,3 +38,4 @@ export * from './lib/legal';
 export * from './lib/llm';
 export * from './lib/business-knowledge';
 export * from './lib/admin';
+export * from './lib/agent';

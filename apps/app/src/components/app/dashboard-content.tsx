@@ -27,6 +27,7 @@ import { useAuth } from '../../providers/auth-provider';
 import { FeaturedIntegrations } from '../integrations/featured-integrations';
 import { IntegrationIcon } from '../integrations/integration-icons';
 import { WhatsAppSignupWizard } from '../integrations/whatsapp-signup-wizard';
+import { AgentTryChat } from '../agent/agent-try-chat';
 
 function hasLinkedWhatsApp(
   catalog: Awaited<ReturnType<typeof api.listConnectionsCatalog>>['catalog'],
@@ -276,6 +277,20 @@ export function DashboardContent() {
                 חיבור WhatsApp
               </Button>
             ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {overview?.profile ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">נסו את הסוכן שלכם</CardTitle>
+            <CardDescription>
+              כך הסוכן יענה ללקוחות ב-WhatsApp, מתוך מה שקודם יודע על העסק.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <AgentTryChat businessName={overview.profile.name} />
           </CardContent>
         </Card>
       ) : null}

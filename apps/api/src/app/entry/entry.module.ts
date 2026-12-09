@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { EntryController } from './entry.controller';
 import { WorkspaceSetupController } from './workspace-setup.controller';
 import { WorkspaceOverviewController } from './workspace-overview.controller';
+import { AgentTryController } from './agent-try.controller';
 import { BusinessProfileController } from './business-profile.controller';
 
 @Module({
@@ -12,6 +13,7 @@ import { BusinessProfileController } from './business-profile.controller';
     WorkspaceSetupController,
     WorkspaceOverviewController,
     BusinessProfileController,
+    AgentTryController,
   ],
 })
 export class EntryModule {}

@@ -1,0 +1,99 @@
+import {
+  emptyBusinessKnowledge,
+  STUB_LLM_NAME,
+  type AgentTurnInput,
+  type BusinessKnowledge,
+  type LLMProvider,
+} from '@kodem/contracts';
+import { AgentEngine, extractLeadDetails, fallbackReply, parseAgentOutput } from './agent.engine';
+
+const own = <T>(value: T) => ({ value, source: 'user' as const, confidence: 1, verified: true });
+
+const knowledge: BusinessKnowledge = {
+  ...emptyBusinessKnowledge(),
+  openingHours: own({ text: 'א׳–ה׳ 09:00–18:00' }),
+  pricing: [own({ item: 'תספורת גברים', priceFrom: 80, currency: 'ILS' })],
+  faqs: [own({ question: 'האם צריך לקבוע תור מראש?', answer: 'כן, קובעים תור בטלפון או בוואטסאפ.' })],
+};
+
+function input(message: string, overrides: Partial<AgentTurnInput> = {}): AgentTurnInput {
+  return {
+    business: {
+      name: 'מספרת דנה',
+      services: ['תספורת', 'צבע'],
+      phones: ['03-5555555'],
+      emails: [],
+      addresses: [],
+    },
+    knowledge,
+    history: [],
+    message,
+    ...overrides,
+  };
+}
+
+const stub: LLMProvider = { name: STUB_LLM_NAME, complete: async () => '' };
+const fake = (reply: string | Error): LLMProvider => ({
+  name: 'fake',
+  complete: async () => {
+    if (reply instanceof Error) throw reply;
+    return reply;
+  },
+});
+
+describe('fallback answerer', () => {
+  it('answers hours and prices from knowledge', () => {
+    expect(fallbackReply(input('מתי אתם פתוחים?')).reply).toContain('09:00–18:00');
+    const price = fallbackReply(input('כמה עולה תספורת?'));
+    expect(price.reply).toContain('₪80');
+    expect(price.answered).toBe(true);
+  });
+
+  it('answers from a matching FAQ', () => {
+    expect(fallbackReply(input('צריך לקבוע תור מראש?')).reply).toContain('קובעים תור');
+  });
+
+  it('admits what it does not know and names the missing topic', () => {
+    const res = fallbackReply(input('אפשר לשלם באשראי?'));
+    expect(res.answered).toBe(false);
+    expect(res.missingTopics).toEqual(['paymentMethods']);
+    expect(res.reply).toContain('03-5555555');
+  });
+
+  it('hands off when the customer asks for a person', () => {
+    expect(fallbackReply(input('אפשר לדבר עם נציג?')).handoff).toBe(true);
+  });
+});
+
+describe('lead details', () => {
+  it('picks up name, phone and need', () => {
+    expect(extractLeadDetails(['אני מחפש תספורת לילד ביום שישי', 'קוראים לי יוסי כהן', '052-123-4567'])).toEqual({
+      name: 'יוסי כהן',
+      phone: '0521234567',
+      need: 'אני מחפש תספורת לילד ביום שישי',
+    });
+  });
+});
+
+describe('AgentEngine', () => {
+  it('uses the fallback without a model', async () => {
+    const res = await new AgentEngine(stub).reply(input('מתי אתם פתוחים?'));
+    expect(res.source).toBe('fallback');
+  });
+
+  it('returns the validated model answer', async () => {
+    const llm = fake('```json\n{"reply":"פתוחים עד 18:00","answered":true,"handoff":false,"missingTopics":["tone","bogus"],"lead":{"name":"דנה"}}\n```');
+    const res = await new AgentEngine(llm).reply(input('עד מתי פתוח?'));
+    expect(res).toMatchObject({ reply: 'פתוחים עד 18:00', source: 'ai', missingTopics: ['tone'], lead: { name: 'דנה' } });
+  });
+
+  it('falls back on a model error or bad output', async () => {
+    expect((await new AgentEngine(fake(new Error('quota'))).reply(input('מתי אתם פתוחים?'))).source).toBe('fallback');
+    expect((await new AgentEngine(fake('not json')).reply(input('מתי אתם פתוחים?'))).source).toBe('fallback');
+  });
+
+  it('prefers the regex phone over the model', () => {
+    const res = parseAgentOutput('{"reply":"x","lead":{"phone":"123"}}', { phone: '0521234567' });
+    expect(res?.lead.phone).toBe('0521234567');
+  });
+});
