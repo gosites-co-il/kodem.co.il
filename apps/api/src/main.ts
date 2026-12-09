@@ -18,7 +18,8 @@ async function bootstrap() {
     `AI provider ${ai.provider}${ai.model ? ` (${ai.model})` : ''} key=${ai.configured ? 'set' : 'missing'}`,
   );
 
-  const app = await NestFactory.create(AppModule);
+  // rawBody: webhook signatures (Meta) are computed over the exact bytes received.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const globalPrefix = 'api';
   app.setGlobalPrefix(globalPrefix);
 

@@ -79,9 +79,17 @@ export class MetaWebhookController {
         ? String((body as { object?: unknown }).object ?? 'unknown')
         : 'unknown';
     if (!verifyMetaWebhookSignature(raw, signature)) {
-      // Allow through in local if META_APP_SECRET unset (dev only)
-      if (process.env['META_APP_SECRET']?.trim()) {
-        debugMetaWebhook(`event rejected object=${object} signature=invalid`);
+      // Unsigned events are accepted only in local development without META_APP_SECRET.
+      const secretConfigured = Boolean(process.env['META_APP_SECRET']?.trim());
+      const isProduction = process.env['NODE_ENV'] === 'production';
+      if (secretConfigured || isProduction) {
+        const reason = secretConfigured ? 'invalid' : 'secret-not-configured';
+        debugMetaWebhook(`event rejected object=${object} signature=${reason}`);
+        if (!secretConfigured) {
+          console.error(
+            '[meta-webhook] rejecting events: META_APP_SECRET is not configured in production',
+          );
+        }
         throw new ForbiddenException('Invalid webhook signature');
       }
     }
