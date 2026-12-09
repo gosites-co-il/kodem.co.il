@@ -21,6 +21,7 @@ export class BusinessIntelligenceService {
     workspaceId: WorkspaceId,
     publisher?: DiscoveryEventPublisher,
     model?: string,
+    seedUrls: string[] = [],
   ): Promise<BusinessIntelligenceResult & { draft: BusinessReportDraft }> {
     // Each model call counts as one ai_requests unit for this workspace. Over the
     // limit the meter throws, and the engine falls back to its fact-based reading.
@@ -37,6 +38,7 @@ export class BusinessIntelligenceService {
         workspaceId,
         businessName: businessName.trim() || websiteUrl,
         websiteUrl: websiteUrl.trim(),
+        seedUrls,
       },
       publisher,
       model,

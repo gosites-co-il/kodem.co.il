@@ -1,5 +1,14 @@
 import type { BusinessFact } from '@kodem/contracts';
 import { appendFact, createFact } from '../domain/fact-utils';
+import {
+  formatOpeningHoursHe,
+  parseOpeningHoursSpecification,
+  parseOpeningHoursText,
+  readAreaServed,
+  readFaqPage,
+  readOffers,
+  readPaymentAccepted,
+} from './knowledge-extractor';
 
 const ORGANIZATION_TYPES = new Set([
   'organization',
@@ -52,6 +61,18 @@ function collectJsonLdNode(
 
   const isOrg = types.some((t) =>
     ORGANIZATION_TYPES.has(t.toLowerCase().replace(/\s+/g, '')),
+  );
+
+  // Knowledge that is not tied to the organization node: FAQ pages and
+  // Product/Service nodes with prices. These usually have no business name.
+  const knowledgeOptions = { assetId, assetType, verified: false };
+  appendFact(
+    facts,
+    createFact('faqs', nonEmpty(readFaqPage(record)), 'schema.org', 0.85, knowledgeOptions),
+  );
+  appendFact(
+    facts,
+    createFact('pricing', nonEmpty(readOffers(record)), 'schema.org', 0.8, knowledgeOptions),
   );
 
   if (!isOrg && !record.name) {
@@ -127,11 +148,41 @@ function collectJsonLdNode(
     );
   }
 
-  if (record.openingHoursSpecification) {
-    const hours = formatOpeningHours(record.openingHoursSpecification);
+  const hours = [
+    ...parseOpeningHoursSpecification(record.openingHoursSpecification),
+    ...parseOpeningHoursText(record.openingHours),
+  ];
+  if (hours.length > 0) {
     appendFact(
       facts,
-      createFact('openingHours', hours, 'schema.org', 0.8, options),
+      createFact('openingHours', formatOpeningHoursHe(hours), 'schema.org', 0.8, options),
+    );
+    appendFact(
+      facts,
+      createFact('openingHoursSpec', hours, 'schema.org', 0.8, options),
+    );
+  }
+
+  // Specific LocalBusiness subtypes (Dentist, HairSalon...) are not in
+  // ORGANIZATION_TYPES but carry the same knowledge properties.
+  if (isOrg || looksLikeBusiness(record)) {
+    appendFact(
+      facts,
+      createFact('serviceAreas', nonEmpty(readAreaServed(record.areaServed)), 'schema.org', 0.8, options),
+    );
+    appendFact(
+      facts,
+      createFact('priceRange', readString(record.priceRange), 'schema.org', 0.75, options),
+    );
+    appendFact(
+      facts,
+      createFact(
+        'paymentMethods',
+        nonEmpty(readPaymentAccepted(record.paymentAccepted)),
+        'schema.org',
+        0.8,
+        options,
+      ),
     );
   }
 
@@ -201,26 +252,17 @@ function readAddress(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(', ') : undefined;
 }
 
-function formatOpeningHours(value: unknown): string | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
+function looksLikeBusiness(record: Record<string, unknown>): boolean {
+  return Boolean(
+    record.address ||
+      record.telephone ||
+      record.openingHoursSpecification ||
+      record.openingHours ||
+      record.areaServed ||
+      record.priceRange,
+  );
+}
 
-  const parts = value
-    .map((entry) => {
-      if (!entry || typeof entry !== 'object') {
-        return null;
-      }
-      const record = entry as Record<string, unknown>;
-      const day = readString(record.dayOfWeek);
-      const opens = readString(record.opens);
-      const closes = readString(record.closes);
-      if (day && opens && closes) {
-        return `${day} ${opens}-${closes}`;
-      }
-      return null;
-    })
-    .filter((v): v is string => Boolean(v));
-
-  return parts.length > 0 ? parts.join('; ') : undefined;
+function nonEmpty<T>(values: T[]): T[] | undefined {
+  return values.length > 0 ? values : undefined;
 }

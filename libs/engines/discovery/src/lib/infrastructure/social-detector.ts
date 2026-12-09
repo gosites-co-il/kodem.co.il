@@ -94,27 +94,37 @@ export function classifySocialUrl(url: string): DiscoveryAssetType | null {
   return null;
 }
 
-const INTERNAL_PAGE_HINTS = [
-  'about',
-  'about-us',
-  'contact',
-  'services',
-  'service',
-  'products',
-  'product',
-  'pricing',
-  'team',
-  'employers',
-  'company',
-  'careers',
-  'אודות',
-  'צור-קשר',
-  'צור קשר',
-  'שירותים',
-  'מוצרים',
-  'מעסיקים',
-  'דרושים',
+/**
+ * Internal pages worth reading, in priority order: the crawl budget is small,
+ * so contact and offering pages come before policies. Matched against the
+ * percent-decoded path, so Hebrew slugs work.
+ */
+const INTERNAL_PAGE_HINTS: string[][] = [
+  ['contact', 'צור-קשר', 'צור קשר', 'צרו-קשר', 'יצירת-קשר'],
+  ['about', 'about-us', 'אודות', 'מי-אנחנו'],
+  ['services', 'service', 'שירותים', 'השירותים'],
+  ['pricing', 'prices', 'price', 'מחירון', 'מחירים'],
+  ['faq', 'questions', 'שאלות-נפוצות', 'שאלות'],
+  ['products', 'product', 'shop', 'מוצרים', 'חנות'],
+  ['shipping', 'delivery', 'משלוחים', 'משלוח'],
+  ['return', 'refund', 'החזרות', 'החלפות', 'cancel', 'ביטול'],
+  ['terms', 'policy', 'תקנון', 'מדיניות'],
+  ['team', 'company', 'employers', 'careers', 'מעסיקים', 'דרושים'],
 ];
+
+const MAX_INTERNAL_PAGES = 10;
+
+/** Legal pages that match a hint ("policy") but carry nothing the agent can use. */
+const SKIPPED_PAGE_HINTS = ['privacy', 'cookie', 'accessibility', 'פרטיות', 'עוגיות', 'נגישות'];
+
+function decodePath(url: URL): string {
+  const path = `${url.pathname}${url.search}`;
+  try {
+    return decodeURIComponent(path).toLowerCase();
+  } catch {
+    return path.toLowerCase();
+  }
+}
 
 export function findInternalPages(links: string[], baseUrl: string): string[] {
   const base = normalizeUrl(baseUrl);
@@ -122,8 +132,9 @@ export function findInternalPages(links: string[], baseUrl: string): string[] {
     return [];
   }
 
-  const matches: string[] = [];
+  const baseOrigin = new URL(base).origin;
   const seen = new Set<string>();
+  const ranked: Array<{ url: string; rank: number }> = [];
 
   for (const link of links) {
     const normalized = normalizeUrl(link, base);
@@ -133,22 +144,30 @@ export function findInternalPages(links: string[], baseUrl: string): string[] {
 
     try {
       const url = new URL(normalized);
-      const baseOrigin = new URL(base).origin;
       if (url.origin !== baseOrigin) {
         continue;
       }
 
-      const path = `${url.pathname}${url.search}`.toLowerCase();
-      if (INTERNAL_PAGE_HINTS.some((hint) => path.includes(hint))) {
+      const path = decodePath(url);
+      if (SKIPPED_PAGE_HINTS.some((hint) => path.includes(hint))) {
+        continue;
+      }
+      const rank = INTERNAL_PAGE_HINTS.findIndex((hints) =>
+        hints.some((hint) => path.includes(hint)),
+      );
+      if (rank >= 0) {
         seen.add(normalized);
-        matches.push(normalized);
+        ranked.push({ url: normalized, rank });
       }
     } catch {
       // skip
     }
   }
 
-  return matches.slice(0, 6);
+  return ranked
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX_INTERNAL_PAGES)
+    .map((page) => page.url);
 }
 
 export function getProviderPriority(type: DiscoveryAssetType): number {

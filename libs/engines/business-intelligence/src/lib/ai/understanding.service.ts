@@ -40,7 +40,7 @@ export class UnderstandingService {
           {
             model: model?.trim() || 'fast',
             temperature: 0.2,
-            maxTokens: 2800,
+            maxTokens: 4000,
           },
         );
         aiOutput = sanitizeAiOutput(extractJson(raw));

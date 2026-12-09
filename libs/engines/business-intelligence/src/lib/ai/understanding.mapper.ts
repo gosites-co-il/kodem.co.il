@@ -238,6 +238,7 @@ export function sanitizeAiOutput(value: unknown): AiUnderstandingOutput | null {
     confidence: clamp01(o.confidence, 0.5),
     missingInformation: strings(o.missingInformation),
     questionsForBusinessOwner: questions,
+    knowledge: isRecord(o.knowledge) ? o.knowledge : undefined,
     agentPlan: plan
       ? {
           overview: str(plan.overview) || undefined,

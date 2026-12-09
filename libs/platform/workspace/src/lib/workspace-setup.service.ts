@@ -1172,6 +1172,10 @@ export class WorkspaceSetupService {
         setup.business?.name ?? workspace.name,
         workspaceId,
         this.createDiscoveryPublisher(workspaceId, discoveryTargetUrl),
+        // Socials the user typed are crawled even when the site doesn't link them.
+        Object.values(setup.business?.socials ?? {}).filter(
+          (url): url is string => typeof url === 'string' && url.trim().length > 0,
+        ),
       );
 
       // Another domain change may have superseded this run while we were away.

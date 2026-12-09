@@ -12,7 +12,7 @@ import { MergeEngine } from '../domain/merge-engine';
 import { assembleBusinessProfile } from '../domain/profile-assembler';
 import type { ProviderRegistry } from '../domain/provider-registry';
 import { createFetchContext } from '../infrastructure/http-client';
-import { getProviderPriority } from '../infrastructure/social-detector';
+import { detectSocialAssets, getProviderPriority } from '../infrastructure/social-detector';
 import { assetKey, normalizeUrl } from '../infrastructure/url-utils';
 import { collectPublicReferences } from '../infrastructure/public-references';
 import { toDiscoveredBusinessInfo } from './discovered-info.mapper';
@@ -81,6 +81,27 @@ export class DiscoveryOrchestrator {
           });
         }
       }
+    }
+
+    const userSocials = detectSocialAssets(input.seedUrls ?? [], 'seed', 1);
+    for (const socialAsset of userSocials) {
+      if (seen.has(socialAsset.id)) continue;
+      queue.push(socialAsset);
+      seen.add(socialAsset.id);
+      await publisher?.publish({
+        type: 'asset.discovered',
+        payload: { asset: pickAssetEvent(socialAsset) },
+      });
+    }
+    if (userSocials.length > 0) {
+      const socialFact = createFact(
+        'socialProfiles',
+        userSocials.map((a) => a.url),
+        'user_input',
+        0.95,
+        { verified: true },
+      );
+      if (socialFact) mergeEngine.add(socialFact);
     }
 
     if (queue.isEmpty()) {

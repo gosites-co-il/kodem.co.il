@@ -27,6 +27,15 @@ import {
 import { resolvePath } from '../infrastructure/url-utils';
 import { inferIndustryFromSignals } from '../infrastructure/industry-inference';
 import { appendFact, createFact } from '../domain/fact-utils';
+import {
+  decodedPath,
+  extractFaqFromHtml,
+  extractMainText,
+  extractPricesFromHtml,
+  isFaqPath,
+  isPricingPath,
+  policyKindForPath,
+} from '../infrastructure/knowledge-extractor';
 
 export class WebsiteProvider implements DiscoveryProvider {
   readonly assetType = 'WEBSITE' as const;
@@ -188,12 +197,33 @@ export class WebsiteProvider implements DiscoveryProvider {
       return discoveredAssets;
     }
 
-    const path = new URL(pageUrl).pathname.toLowerCase();
+    const path = decodedPath(pageUrl);
     const text = extractVisibleText(html);
     const listItems = extractListItems(html);
     const pageLinks = extractLinks(html, pageUrl);
+    const options = { assetId: asset.id, assetType: asset.type };
 
-    if (path.includes('about')) {
+    // Knowledge for the agent. FAQ markup is only trusted on FAQ pages (menus
+    // and widgets use <details> too); prices on offering pages.
+    if (isFaqPath(path)) {
+      appendFact(facts, createFact('faqs', nonEmpty(extractFaqFromHtml(html)), 'website', 0.75, options));
+    }
+    if (isPricingPath(path) || path.includes('service') || path.includes('product') || path.includes('שירות')) {
+      appendFact(
+        facts,
+        createFact('pricing', nonEmpty(extractPricesFromHtml(html)), 'website', isPricingPath(path) ? 0.75 : 0.6, options),
+      );
+    }
+    const policyKind = policyKindForPath(path);
+    const policyText = policyKind ? extractMainText(html) : '';
+    if (policyKind && policyText.length > 40) {
+      appendFact(
+        facts,
+        createFact('policies', [{ kind: policyKind, text: policyText.slice(0, 1200) }], 'website', 0.6, options),
+      );
+    }
+
+    if (path.includes('about') || path.includes('אודות')) {
       appendFact(
         facts,
         createFact('description', text.slice(0, 500), 'website', 0.7, {
@@ -203,7 +233,7 @@ export class WebsiteProvider implements DiscoveryProvider {
       );
     }
 
-    if (path.includes('contact')) {
+    if (path.includes('contact') || path.includes('קשר')) {
       const emails = extractEmails(html);
       const phones = extractPhones(html);
       if (emails.length > 0) {
@@ -226,7 +256,7 @@ export class WebsiteProvider implements DiscoveryProvider {
       }
     }
 
-    if (path.includes('service')) {
+    if (path.includes('service') || path.includes('שירות')) {
       const services = listItems.length > 0 ? listItems : extractHeadingItems(html);
       if (services.length > 0) {
         appendFact(
@@ -239,7 +269,7 @@ export class WebsiteProvider implements DiscoveryProvider {
       }
     }
 
-    if (path.includes('product')) {
+    if (path.includes('product') || path.includes('מוצר')) {
       const products = listItems.length > 0 ? listItems : extractHeadingItems(html);
       if (products.length > 0) {
         appendFact(
@@ -319,4 +349,8 @@ function extractHeadingItems(html: string): string[] {
   }
 
   return [...new Set(items)].slice(0, 15);
+}
+
+function nonEmpty<T>(values: T[]): T[] | undefined {
+  return values.length > 0 ? values : undefined;
 }

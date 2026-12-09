@@ -9,6 +9,7 @@ import type { BusinessIntelligenceInput, LLMProvider } from '@kodem/contracts';
 import { discoveryRunner } from '@kodem/engines/discovery';
 import { buildDiscoveryContext } from '../domain/discovery-context';
 import { UnderstandingService } from '../ai/understanding.service';
+import { buildKnowledgeDraft } from '../domain/knowledge-draft';
 
 export class BusinessReportBuilder {
   build(
@@ -17,6 +18,7 @@ export class BusinessReportBuilder {
     understanding: BusinessReport['understanding'],
     recommendations: BusinessReport['recommendations'],
     questions: BusinessReport['questions'],
+    knowledge?: BusinessReport['knowledge'],
   ): BusinessReport {
     return {
       workspaceId: discovery.workspaceId,
@@ -24,6 +26,7 @@ export class BusinessReportBuilder {
       understanding,
       recommendations,
       questions,
+      knowledge,
       confidence: understanding.confidence,
       generatedAt: new Date(),
     };
@@ -49,8 +52,9 @@ export class BusinessIntelligenceRunner {
     const discovery = await discoveryRunner.run(input, publisher);
     const context = buildDiscoveryContext(discovery, input.businessName);
 
-    const { understanding, recommendations, questions } =
+    const { understanding, recommendations, questions, aiOutput } =
       await this.understandingService.generate(context, model);
+    const knowledge = buildKnowledgeDraft(discovery.facts, aiOutput);
 
     const report = this.reportBuilder.build(
       discovery,
@@ -58,6 +62,7 @@ export class BusinessIntelligenceRunner {
       understanding,
       recommendations,
       questions,
+      knowledge,
     );
 
     return { discovery, context, report };

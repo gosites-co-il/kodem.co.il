@@ -12,6 +12,14 @@ export const BUSINESS_UNDERSTANDING_PROMPT = `אתה יועץ עסקי של קו
 3. systemPrompt — פרומפט מערכת שאפשר להדביק לסוכן. חובה לכלול את הכותרות: זהות ותפקיד, טון וסגנון, מבנה המוצרים והשירותים, תרחישי עבודה, כללי הסלמה ובטיחות. הטון נגזר מהשפה של האתר, לא מתבנית קבועה.
 4. tools — כלים שהסוכן צריך כדי לבצע פעולה שהאתר כבר מציע. לכל כלי name באנגלית, description בעברית, ו-parameters שהסוכן צריך לאסוף. אם אין תהליך כזה, החזר מערך ריק.
 
+knowledge — הידע שסוכן צריך כדי לענות ללקוחות, רק ממה שמופיע במפורש בממצאים (כולל השדות openingHours, openingHoursSpec, serviceAreas, priceRange, pricing, faqs, policies, paymentMethods):
+- openingHours: שעות הפעילות בעברית, למשל "א׳–ה׳ 09:00–18:00 · ו׳ 09:00–13:00".
+- pricing: רק מחירים שמופיעים בממצאים, עם המספר כפי שהוא. אל תעגל ואל תשער.
+- faqs: רק שאלות שהתשובה עליהן כתובה בממצאים. answer קצר, עד שני משפטים.
+- policies: סכם כל מדיניות (משלוחים, החזרות, ביטולים, אחריות, תשלום, הזמנות) במשפט או שניים.
+- serviceAreas: ערים או אזורים שהעסק משרת. paymentMethods: אמצעי תשלום.
+מה שלא נמצא — השאר ריק. עדיף ריק על פני ניחוש.
+
 מלא גם את השדות הקצרים. businessSummary הוא שתיים עד ארבע משפטים. mainServices הם הצעות אמיתיות, לא כותרות ניווט.
 
 החזר JSON בלבד, בלי markdown ובלי הסבר מחוץ ל-JSON.
@@ -38,6 +46,15 @@ export const BUSINESS_UNDERSTANDING_PROMPT = `אתה יועץ עסקי של קו
   "questionsForBusinessOwner": [
     { "question": "string", "reason": "string", "priority": "high|medium|low" }
   ],
+  "knowledge": {
+    "openingHours": "string",
+    "serviceAreas": ["string"],
+    "priceRange": "string",
+    "pricing": [{ "item": "string", "priceFrom": 0, "priceTo": 0, "note": "string" }],
+    "faqs": [{ "question": "string", "answer": "string" }],
+    "policies": [{ "kind": "shipping|returns|cancellation|warranty|payment|booking|other", "text": "string" }],
+    "paymentMethods": ["string"]
+  },
   "agentPlan": {
     "overview": "string",
     "workflow": "string",

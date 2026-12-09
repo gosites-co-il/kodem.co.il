@@ -67,6 +67,12 @@ export interface AiUnderstandingOutput {
     reason: string;
     priority: 'high' | 'medium' | 'low';
   }>;
+  /**
+   * Agent-facing knowledge the model found in the evidence (hours, areas,
+   * prices, FAQ, policies, payment). Untrusted: parsed by the engine into
+   * BusinessKnowledge, never used as-is.
+   */
+  knowledge?: Record<string, unknown>;
   agentPlan?: {
     overview?: string;
     workflow?: string;

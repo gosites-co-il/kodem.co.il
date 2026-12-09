@@ -9,6 +9,8 @@ export interface DiscoveryRunInput {
   workspaceId: WorkspaceId;
   businessName: string;
   websiteUrl?: string;
+  /** Social / listing URLs the user entered (Facebook, Instagram, Google Business...). Crawled even when the site does not link them. */
+  seedUrls?: string[];
   config?: Partial<DiscoveryConfig>;
 }
 

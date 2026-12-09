@@ -24,7 +24,22 @@ export type BusinessFactField =
   | 'brandTagline'
   | 'keywords'
   | 'whatsapp'
-  | 'externalLinks';
+  | 'externalLinks'
+  // Business knowledge for the AI agent (see business-knowledge.ts for value shapes).
+  /** OpeningHoursEntry[] */
+  | 'openingHoursSpec'
+  /** string[] */
+  | 'serviceAreas'
+  /** string, e.g. "₪₪" or "200-400 ILS" */
+  | 'priceRange'
+  /** PriceItem[] */
+  | 'pricing'
+  /** FaqItem[] */
+  | 'faqs'
+  /** PolicyItem[] */
+  | 'policies'
+  /** string[] */
+  | 'paymentMethods';
 
 /** Source taxonomy used by the merge engine for conflict resolution. */
 export type BusinessFactSource =

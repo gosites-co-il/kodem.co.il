@@ -23,12 +23,15 @@ export class BusinessDiscoveryService {
     businessName: string,
     workspaceId: WorkspaceId,
     publisher?: DiscoveryEventPublisher,
+    seedUrls: string[] = [],
   ): Promise<BusinessAnalysisResult> {
     const result = await this.intelligenceService.analyze(
       websiteUrl,
       businessName,
       workspaceId,
       publisher,
+      undefined,
+      seedUrls,
     );
 
     return {
