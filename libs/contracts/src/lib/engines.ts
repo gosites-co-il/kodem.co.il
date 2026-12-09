@@ -1,3 +1,4 @@
+import type { AgentActivity } from './agent';
 import type { ChannelType } from './channels';
 import { WorkspaceId } from './ids';
 import { BusinessProfile } from './profile';
@@ -40,6 +41,8 @@ export interface InsightEngineInput {
   eventCount: number;
   /** Channel types with a working connection (e.g. whatsapp). */
   connectedChannels?: ChannelType[];
+  /** What the channel agent did in the last 7 days. */
+  agentActivity?: AgentActivity;
 }
 
 export type InsightEngineOutput = InsightEngineOutputDraft;
@@ -92,4 +95,5 @@ export interface PipelineContext {
   existingProfile?: BusinessProfile | null;
   eventCount: number;
   connectedChannels?: ChannelType[];
+  agentActivity?: AgentActivity;
 }

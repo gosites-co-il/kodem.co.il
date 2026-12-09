@@ -1,4 +1,5 @@
 import type {
+  AgentActivity,
   AgentSettings,
   AgentMessage,
   AgentTurnResult,
@@ -684,6 +685,10 @@ export const api = {
 
   getCrmOverview() {
     return request<CrmOverviewResponse>('/crm/overview');
+  },
+
+  getAgentActivity() {
+    return request<{ enabled: boolean; activity: AgentActivity }>('/workspace/agent/activity');
   },
 
   getAgentSettings() {

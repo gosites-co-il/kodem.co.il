@@ -7,7 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { DEFAULT_HANDOFF_MESSAGE, type PlatformContext } from '@kodem/contracts';
-import { AgentSettingsRepository } from '@kodem/database';
+import { AgentActivityRepository, AgentSettingsRepository } from '@kodem/database';
 import {
   AGENT_HANDOFF_MESSAGE_MAX,
   InvalidAgentSettingsError,
@@ -19,18 +19,30 @@ import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 
-@Controller('workspace/agent/settings')
+@Controller('workspace/agent')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AgentSettingsController {
   private readonly repository = new AgentSettingsRepository();
+  private readonly activity = new AgentActivityRepository();
 
-  @Get()
+  /** What the agent did in the last 7 days, for the dashboard. */
+  @Get('activity')
+  @RequirePermissions('workspace.settings.read')
+  async getActivity(@CurrentContext() context: PlatformContext) {
+    const [settings, activity] = await Promise.all([
+      this.repository.find(context.workspace.id),
+      this.activity.summary(context.workspace.id, 7),
+    ]);
+    return { enabled: settings.enabled && agentAutoReplyAllowed(), activity };
+  }
+
+  @Get('settings')
   @RequirePermissions('workspace.settings.read')
   async get(@CurrentContext() context: PlatformContext) {
     return this.view(await this.repository.find(context.workspace.id));
   }
 
-  @Put()
+  @Put('settings')
   @RequirePermissions('workspace.settings.update')
   async update(@CurrentContext() context: PlatformContext, @Body() body: unknown) {
     const current = await this.repository.find(context.workspace.id);

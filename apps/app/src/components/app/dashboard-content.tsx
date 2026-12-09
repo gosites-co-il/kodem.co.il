@@ -27,6 +27,7 @@ import { useAuth } from '../../providers/auth-provider';
 import { FeaturedIntegrations } from '../integrations/featured-integrations';
 import { IntegrationIcon } from '../integrations/integration-icons';
 import { WhatsAppSignupWizard } from '../integrations/whatsapp-signup-wizard';
+import { AgentActivityCard } from '../agent/agent-activity-card';
 import { AgentTryChat } from '../agent/agent-try-chat';
 
 function hasLinkedWhatsApp(
@@ -257,6 +258,8 @@ export function DashboardContent() {
           </CardContent>
         </Card>
       </div>
+
+      <AgentActivityCard />
 
       {overview?.primaryRecommendation ? (
         <Card className="border-primary/20 bg-primary/5">

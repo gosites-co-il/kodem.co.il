@@ -83,6 +83,32 @@ describe('recommendation engine', () => {
   });
 });
 
+describe('agent activity insight', () => {
+  it('reports what the agent did this week, second after the profile', async () => {
+    const res = await insightEngine.run({
+      workspaceId,
+      profile: profile(),
+      eventCount: 0,
+      connectedChannels: ['whatsapp'],
+      agentActivity: { days: 7, conversations: 12, replies: 30, handoffs: 2, leads: 4 },
+    });
+    const insights = res.data?.insights ?? [];
+    expect(keys(insights)[1]).toBe('agent_activity');
+    expect(insights[1].title).toBe('הסוכן ענה ל-12 לקוחות השבוע');
+    expect(insights[1].what).toContain('נפתחו 4 לידים');
+  });
+
+  it('stays silent when the agent did nothing', async () => {
+    const res = await insightEngine.run({
+      workspaceId,
+      profile: profile(),
+      eventCount: 0,
+      agentActivity: { days: 7, conversations: 0, replies: 0, handoffs: 0, leads: 0 },
+    });
+    expect(keys(res.data?.insights ?? [])).not.toContain('agent_activity');
+  });
+});
+
 describe('runEnginePipeline', () => {
   it('returns exactly one primary recommendation', async () => {
     const event = { id: 'e1', type: 'lead.created', workspaceId, payload: {}, createdAt: new Date() } as unknown as KodemEvent;

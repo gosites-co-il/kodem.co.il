@@ -49,6 +49,7 @@ export async function runEnginePipeline(
       profile,
       eventCount: context.eventCount,
       connectedChannels: context.connectedChannels,
+      agentActivity: context.agentActivity,
     });
 
     if (insightResult.success && insightResult.data) {

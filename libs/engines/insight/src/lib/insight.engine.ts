@@ -19,6 +19,7 @@ export const INSIGHT_KEYS = {
   missingPricing: 'missing_pricing',
   thinKnowledge: 'thin_knowledge',
   noGoogleBusiness: 'no_google_business',
+  agentActivity: 'agent_activity',
 } as const;
 
 export type InsightKey = (typeof INSIGHT_KEYS)[keyof typeof INSIGHT_KEYS];
@@ -98,13 +99,36 @@ export class InsightEngine
       ),
     );
 
+    const activity = input.agentActivity;
+    if (activity && activity.conversations > 0) {
+      const handled = activity.conversations - activity.handoffs;
+      insights.push(
+        draft(
+          INSIGHT_KEYS.agentActivity,
+          `הסוכן ענה ל-${activity.conversations} לקוחות השבוע`,
+          [
+            `${activity.replies} תשובות ב-${activity.days} הימים האחרונים.`,
+            activity.leads ? `נפתחו ${activity.leads} לידים.` : '',
+            activity.handoffs ? `${activity.handoffs} שיחות הועברו אליכם כי לסוכן לא היה מידע מתאים.` : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+          handled > 0
+            ? `${handled} לקוחות קיבלו תשובה בלי שהייתם צריכים לענות בעצמכם.`
+            : 'השלמת ידע על העסק תאפשר לסוכן לענות בעצמו על יותר שאלות.',
+          0.99,
+          { ...activity },
+        ),
+      );
+    }
+
     const connected = input.connectedChannels ?? [];
     if (!connected.some((c) => MESSAGING_CHANNELS.includes(c))) {
       insights.push(
         draft(
           INSIGHT_KEYS.noMessagingChannel,
           'לקוחות שכותבים לכם מחכים לתשובה',
-          'אף ערוץ שיחה (WhatsApp, ‏Instagram או Messenger) לא מחובר עדיין לקודם.',
+          'אף ערוץ שיחה (WhatsApp, ‏Instagram, ‏Messenger או Telegram) לא מחובר עדיין לקודם.',
           'בלי ערוץ מחובר הסוכן לא יכול לענות ללקוחות ולפתוח עבורכם לידים.',
           0.95,
           { connectedChannels: connected },

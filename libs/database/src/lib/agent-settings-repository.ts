@@ -3,6 +3,7 @@ import {
   parseChannelModes,
   toConversationAgentStatus,
   type AgentSettings,
+  type AgentActivity,
   type ConversationAgentStatus,
   type WorkspaceId,
 } from '@kodem/contracts';
@@ -263,6 +264,45 @@ ${needNote}` : needNote;
         ownerEmail: workspace?.owner.email?.trim() || undefined,
       };
     });
+  }
+}
+
+export class AgentActivityRepository {
+  private readonly db = getPrismaClient();
+
+  /** Agent replies, handoffs and leads in the last `days` days. */
+  async summary(workspaceId: WorkspaceId, days = 7, now: Date = new Date()): Promise<AgentActivity> {
+    const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    const replies = await this.db.conversationMessage.findMany({
+      where: {
+        workspaceId,
+        direction: 'outbound',
+        time: { gte: since },
+        metadata: { contains: '"author":"agent"' },
+      },
+      select: { conversationId: true, metadata: true },
+    });
+    const conversations = new Set<string>();
+    const handedOff = new Set<string>();
+    for (const reply of replies) {
+      conversations.add(reply.conversationId);
+      if (reply.metadata?.includes('"handoff":true')) handedOff.add(reply.conversationId);
+    }
+    const leads = await this.db.event.count({
+      where: {
+        workspaceId,
+        type: 'lead.created',
+        occurredAt: { gte: since },
+        payload: { contains: '"by":"agent"' },
+      },
+    });
+    return {
+      days,
+      conversations: conversations.size,
+      replies: replies.length,
+      handoffs: handedOff.size,
+      leads,
+    };
   }
 }
 

@@ -8,6 +8,7 @@ import {
   InsightRepository,
   RecommendationRepository,
   WorkspaceChannelRepository,
+  AgentActivityRepository,
   getPrismaClient,
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
@@ -43,6 +44,7 @@ export class EventProcessorService implements OnModuleInit {
   private readonly channelRepo = new WorkspaceChannelRepository();
   private readonly setupService = new WorkspaceSetupService();
   private readonly channelAgent = new ChannelAgentService();
+  private readonly agentActivity = new AgentActivityRepository();
   private interval?: ReturnType<typeof setInterval>;
   private processing = false;
 
@@ -140,6 +142,7 @@ export class EventProcessorService implements OnModuleInit {
         existingProfile,
         eventCount,
         connectedChannels,
+        agentActivity: await this.agentActivity.summary(event.workspaceId),
       });
 
       if (result.profile) {

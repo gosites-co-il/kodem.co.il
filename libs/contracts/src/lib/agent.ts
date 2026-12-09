@@ -148,3 +148,15 @@ export function effectiveAgentStatus(
 export function toConversationAgentStatus(value: string | null | undefined): ConversationAgentStatus {
   return value === 'handoff' || value === 'off' ? value : 'active';
 }
+
+/** What the channel agent did over a period (the dashboard shows 7 days). */
+export interface AgentActivity {
+  days: number;
+  /** Customers (conversations) the agent answered at least once. */
+  conversations: number;
+  replies: number;
+  /** Conversations the agent passed to a person. */
+  handoffs: number;
+  /** Leads the agent created. */
+  leads: number;
+}
