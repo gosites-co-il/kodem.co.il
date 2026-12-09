@@ -16,18 +16,23 @@ Nx (v23) integrated monorepo for **Kodem**. See `.cursor/rules/nx.md` for struct
 ### Library layout (`libs/`)
 
 ```
-platform/     auth, subscription, ai
-workspace/    core, events, profile, insights, recommendations
-modules/      crm (+ digital-card, etc. later)
-engines/      discovery, insight, recommendation, rule, learning, pipeline, shared
-integrations/ external adapters
-database/     prisma + repositories
-shared/       ui, types
+contracts/      shared types and interfaces (events, engines, IDs)
+events/         event bus + event type constants
+platform/       auth, identity, workspace, permissions, subscription, billing, catalog,
+                feature-flags, notifications, usage, audit, ai (AI Gateway),
+                connections, channels, legal, legal-consent
+workspace/      bkm (Business Knowledge Model)
+modules/        crm (+ feature-leads/contacts/tasks/boards), conversations (digital-card etc. later)
+engines/        discovery, business-intelligence, insight, recommendation, rule, learning, pipeline, shared
+integrations/   external adapters + OAuth
+database/       prisma + repositories
+design-system/  shadcn/ui components (alias also `@kodem/shared/ui`)
+shared/         utils
 ```
 
-Import via `@kodem/<category>/<lib>` (e.g. `@kodem/workspace/core`, `@kodem/modules/crm`).
+Import via `@kodem/<category>/<lib>` (e.g. `@kodem/workspace/bkm`, `@kodem/modules/crm`); the full list is in `tsconfig.base.json`.
 
-Nx tags: `scope:platform|workspace|module|engine|integration|database|shared`.
+Nx tags: `scope:contracts|events|platform|workspace|module|engine|integration|database|design-system|shared` for libs, `scope:api|worker|web|marketing` for apps. Allowed dependencies between scopes are enforced by `@nx/enforce-module-boundaries` in `eslint.config.mjs`.
 
 ### Execution flow
 
@@ -87,7 +92,7 @@ git push origin v-1.0.0
 ### Caveats
 
 - Prefix Nx with `CI=true` for non-interactive runs.
-- Within `libs/shared/ui`, use **relative** imports between files in the same project.
+- Within `libs/design-system`, use **relative** imports between files in the same project.
 - Prisma pinned to v6.
 - If `npx nx` fails (missing `.nx/nxw.js`), use `node node_modules/nx/dist/bin/nx.js`.
 - Next.js app image bakes `API_ORIGIN` at Docker build time: `http://api:3333` for Compose, `http://kodem-api` for Container Apps (the api container app name is its internal DNS name). The public api domain is for direct callers; the web app keeps proxying `/api/*` internally.

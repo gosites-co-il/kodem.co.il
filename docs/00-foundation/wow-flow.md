@@ -141,18 +141,26 @@ A first version of:
 
 ## Engines Running
 
-### 1. Discovery Engine
-Extracts structured business information from unstructured sources.
+See [`../02-architecture/engines.md`](../02-architecture/engines.md) for each engine's implementation status.
 
-### 2. Pattern Engine (Rules v0)
-Identifies obvious gaps:
+### 1. Discovery Engine
+Extracts structured business information from unstructured sources (`libs/engines/discovery`).
+
+### 2. Business Intelligence Engine
+Combines the discovery facts with an AI-generated understanding into the setup business report (`libs/engines/business-intelligence`).
+
+### 3. Rule Engine (Rules v0)
+Identifies obvious gaps (`libs/engines/rule` — not implemented yet):
 
 - Missing CTA
 - Missing contact clarity
 - Weak service hierarchy
 
-### 3. Insight Engine (v0)
-Generates 3–5 initial insights only.
+### 4. Insight Engine (v0)
+Generates 3–5 initial insights only (`libs/engines/insight`).
+
+### 5. Recommendation Engine (v0)
+Selects the single recommended action (`libs/engines/recommendation`).
 
 ---
 
@@ -251,7 +259,7 @@ Convert insight into action.
 
 User is guided to ONE of:
 
-- Edit Digital Card
+- Edit Digital Card (planned — the Digital Card module does not exist yet)
 - Add CTA
 - Connect WhatsApp
 - Improve contact flow

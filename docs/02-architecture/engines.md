@@ -1,6 +1,6 @@
 # Kodem Architecture - Engines Model
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Status:** Draft  
 **Source of Truth:** Constitution + Product Principles
 
@@ -28,15 +28,23 @@ Data Sources → Discovery Engine → Business Knowledge → Intelligence Engine
 
 ---
 
-## Core Engines
+## Engines
 
-1. Discovery Engine
-2. Event Engine
-3. Business Knowledge Engine
-4. Insight Engine
-5. Recommendation Engine
-6. Rule Engine
-7. Learning Engine
+Every engine is an Nx library under `libs/engines/<name>` (alias `@kodem/engines/<name>`) and implements the `Engine<Input, Output>` contract from `@kodem/contracts`, returning an `EngineResult`.
+
+| Engine | Library | Status |
+|--------|---------|--------|
+| Discovery | `libs/engines/discovery` | Implemented: website + social/business-profile providers, fact merging, profile assembly |
+| Business Intelligence | `libs/engines/business-intelligence` | Implemented: discovery + AI understanding → business report |
+| Insight | `libs/engines/insight` | v0: deterministic insights from the profile and event count |
+| Recommendation | `libs/engines/recommendation` | v0: one primary action + alternatives |
+| Rule | `libs/engines/rule` | Stub |
+| Learning | `libs/engines/learning` | Stub |
+| Pipeline | `libs/engines/pipeline` | Orchestrates discovery → insight → recommendation for the worker |
+
+`libs/engines/shared` re-exports the engine contracts.
+
+Events and the Business Knowledge Model are **not** engines — see sections 3 and 4.
 
 ---
 
@@ -51,9 +59,10 @@ The Discovery Engine is responsible for understanding a business from external a
 ## Inputs
 
 - Website
+- Public social pages (Facebook, Instagram, LinkedIn, TikTok, X)
+- Google Business Profile
 - User input
 - Initial onboarding answers
-- Basic integrations (optional)
 
 ---
 
@@ -67,27 +76,65 @@ The Discovery Engine is responsible for understanding a business from external a
 
 ---
 
+## Implementation
+
+Source providers live in `providers/`. Their facts are merged (`domain/merge-engine.ts`) and assembled into a profile (`domain/profile-assembler.ts`). `application/discovery-runner.ts` runs a full discovery and publishes discovery events through a `DiscoveryEventPublisher`.
+
+---
+
 ## Key Principle
 
 > The system must understand the business before asking the user questions.
 
 ---
 
-# 3. Event Engine
+# 2a. Business Intelligence Engine
 
 ## Responsibility
 
-The Event Engine captures everything that happens in the system.
+Turns a discovery run into a business report used during workspace setup.
+
+---
+
+## Flow
+
+1. Runs the Discovery Engine.
+2. Normalizes the result into a discovery context.
+3. Asks the AI Gateway (`@kodem/platform/ai`) for a structured understanding, recommendations and follow-up questions. Invalid or missing AI output falls back to a fact-based understanding.
+4. Builds a `BusinessReport` (facts, understanding, recommendations, questions, confidence).
+
+---
+
+## Callers
+
+`libs/platform/workspace` (business intelligence / discovery services), reached from the API during setup.
+
+---
+
+# 3. Events (system backbone, not an engine)
+
+## Responsibility
+
+Events capture everything that happens in the system.
+
+---
+
+## Implementation
+
+- `libs/events`: `KodemEventBus` and the `EVENT_TYPES` constants.
+- `libs/database`: `PrismaEventStore` persists events with a processing status.
+- `apps/worker`: polls pending events and runs the engine pipeline.
 
 ---
 
 ## Events Include
 
-- Lead created
-- Message sent
-- Integration connected
+- Workspace created / updated
+- Lead created / converted
 - Task completed
-- Insight generated
+- Connection connected / disconnected
+- Message sent / received
+- Insight / recommendation generated
 
 ---
 
@@ -97,11 +144,11 @@ The Event Engine captures everything that happens in the system.
 
 ---
 
-# 4. Business Knowledge Engine
+# 4. Business Knowledge Model (library, not an engine)
 
 ## Responsibility
 
-The Business Knowledge Engine maintains the evolving understanding of the Workspace.
+The Business Knowledge Model maintains the evolving understanding of the Workspace.
 
 ---
 
@@ -115,9 +162,15 @@ The Business Knowledge Engine maintains the evolving understanding of the Worksp
 
 ---
 
+## Implementation
+
+`libs/workspace/bkm` (`@kodem/workspace/bkm`) currently maps engine drafts into stored insights and recommendations (`toInsight`, `toRecommendation`) and prioritizes them (`prioritize`). The worker persists the result through `@kodem/database` repositories.
+
+---
+
 ## Output
 
-- Business Knowledge Graph (logical, not necessarily graph DB)
+- Business Knowledge (logical model, not necessarily a graph DB)
 - Context for all AI systems
 
 ---
@@ -138,8 +191,8 @@ Transforms Business Knowledge into meaningful insights.
 
 ## Inputs
 
-- Business Knowledge
-- Events
+- Business Profile
+- Event count / Events
 - Rules
 - AI analysis
 
@@ -157,10 +210,10 @@ Transforms Business Knowledge into meaningful insights.
 
 Each Insight MUST include:
 
-- What is happening
-- Why it matters
-- Supporting data
-- Optional confidence
+- What is happening (`what`)
+- Why it matters (`why`)
+- Supporting data (`supportingData`)
+- Optional confidence (`confidence`)
 
 ---
 
@@ -189,7 +242,7 @@ Transforms Insights into actionable next steps.
 ## Outputs
 
 - Single primary recommendation (WOW stage)
-- Action plan
+- Alternatives (not shown during the WOW stage)
 - Expected impact
 
 ---
@@ -255,35 +308,29 @@ Continuously improves Business Knowledge over time.
 
 # 9. Engine Interaction Model
 
-## Flow
+## Runtime flow (as implemented)
 
-### Step 1: Discovery Engine
-Build initial understanding
+```
+API emits Event ──▶ Event Store (pending)
+                         │  worker polls
+                         ▼
+          runEnginePipeline()  (@kodem/engines/pipeline)
+            workspace.created → Discovery (unless setup already built the profile)
+            profile exists    → Insight → Recommendation
+                         ▼
+          drafts → @kodem/workspace/bkm → @kodem/database
+```
 
-↓
+The worker (`apps/worker/src/app/event-processor.service.ts`) runs the pipeline; engines return drafts and never persist.
 
-### Step 2: Event Engine
-Starts capturing activity
+## Target flow
 
-↓
-
-### Step 3: Business Knowledge Engine
-Aggregates everything
-
-↓
-
-### Step 4: Insight Engine
-Interprets reality
-
-↓
-
-### Step 5: Recommendation Engine
-Suggests action
-
-↓
-
-### Step 6: Learning Engine
-Improves future cycles
+1. Discovery Engine builds initial understanding
+2. Events capture activity
+3. Business Knowledge aggregates everything
+4. Insight Engine interprets reality
+5. Recommendation Engine suggests action
+6. Learning Engine improves future cycles
 
 ---
 
@@ -317,7 +364,7 @@ All engines read from and write to Business Knowledge.
 
 ## 10.5 No Hard Dependency on AI
 
-AI is a tool inside engines, not an engine itself.
+AI is a tool inside engines, not an engine itself. Access goes through the AI Gateway, and every AI step needs a deterministic fallback.
 
 ---
 
@@ -338,7 +385,7 @@ If any of these fail → WOW fails.
 To launch Kodem, only these are required:
 
 - Discovery Engine
-- Event Engine
+- Event system
 - Insight Engine (v0 rules + AI)
 - Recommendation Engine (single action logic)
 

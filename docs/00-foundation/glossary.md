@@ -28,7 +28,7 @@ Each Workspace has its own:
 * Users
 * Business Profile
 * Modules
-* Integrations
+* Connections
 * Data
 * Settings
 * Subscription
@@ -246,26 +246,52 @@ A Subscription determines:
 
 ---
 
-## Connector
+## Integration
 
-A reusable integration with an external platform.
+A reusable adapter for an external provider, implemented once by the Platform and shared by every Workspace.
+
+An Integration is a catalog entry plus its adapter and OAuth flow (`google_sheets`, `meta`, …).
 
 Examples:
 
-* Google
-* Meta
-* WhatsApp
-* Gmail
+* Google Sheets
+* Google Analytics
+* Meta (Facebook / Instagram / WhatsApp)
 * Microsoft 365
 * Stripe
 
+Code: `libs/platform/catalog`, `libs/integrations`.
+
 ---
 
-## Integration
+## Connection
 
-A configured Connector attached to a specific Workspace.
+A configured Integration attached to a specific Workspace.
 
-The Integration contains the Workspace-specific configuration required to communicate with an external platform.
+A Connection holds the Workspace-specific credentials (encrypted at rest) and state. A Workspace may have several Connections of the same Integration.
+
+A Connection is **connected** when credentials are stored, and **active** when it is enabled for use; deactivating does not disconnect.
+
+Code: `libs/platform/connections`. Details: [`../01-product/connections-and-channels.md`](../01-product/connections-and-channels.md).
+
+---
+
+## Channel
+
+A communication medium through which the business talks to its contacts.
+
+Examples:
+
+* Email
+* WhatsApp
+* Instagram
+* Facebook Messenger
+* SMS
+* Web Chat
+
+A Channel is not a Connection. A Channel may be backed by one or more Connections (e.g. Email ← Gmail / Outlook / SMTP). Channels must not embed provider-specific logic.
+
+Code: `libs/platform/channels`.
 
 ---
 
@@ -280,7 +306,7 @@ Examples:
 * Task Completed
 * Meeting Scheduled
 * Form Submitted
-* Integration Connected
+* Connection Connected
 
 Events provide historical context for the platform.
 

@@ -434,21 +434,33 @@ Module Refresh
 
 ```text
 apps/
-  web/
-  marketing/
-  api/
-  worker/
+  app/            Next.js SaaS UI (proxies /api/* to the API)
+  marketing/      Astro marketing site
+  api/            NestJS API
+  worker/         NestJS event processor; the only place the engine pipeline runs
+  *-e2e/          end-to-end test projects
 
 libs/
-  platform/
+  contracts/      shared types and interfaces (events, engines, IDs)
+  events/         event bus + event type constants
+  platform/       auth, identity, workspace, permissions, subscription, billing,
+                  catalog, feature-flags, notifications, usage, audit,
+                  ai (AI Gateway), connections, channels, legal, legal-consent
   workspace/
-  engines/
+    bkm/          Business Knowledge Model mapping and prioritization
   modules/
-  integrations/
-  ai/
-  database/
+    crm/          CRM (+ feature-leads, feature-contacts, feature-tasks, feature-boards)
+    conversations/
+  engines/        discovery, business-intelligence, insight, recommendation,
+                  rule, learning, pipeline, shared
+  integrations/   external provider adapters and OAuth
+  database/       Prisma schema, client and repositories
+  design-system/  shadcn/ui components (also aliased as @kodem/shared/ui)
   shared/
+    utils/
 ```
+
+Import aliases are defined in `tsconfig.base.json` (`@kodem/<category>/<lib>`). Dependency rules between these groups are enforced by `@nx/enforce-module-boundaries` in `eslint.config.mjs`.
 
 ---
 

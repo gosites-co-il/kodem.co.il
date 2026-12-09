@@ -16,16 +16,21 @@ Structure follows [`.cursor/rules/nx.md`](.cursor/rules/nx.md).
 ## Libraries
 
 ```
-libs/platform/    auth, subscription, ai
-libs/workspace/   core, events, profile, insights, recommendations
-libs/modules/     crm
-libs/engines/     discovery, insight, recommendation, rule, learning, pipeline
-libs/database/    prisma + repositories
-libs/integrations/
-libs/shared/      ui, types
+libs/contracts/      shared types and interfaces (events, engines, IDs)
+libs/events/         event bus + event type constants
+libs/platform/       auth, identity, workspace, permissions, subscription, billing, catalog,
+                     feature-flags, notifications, usage, audit, ai (AI Gateway),
+                     connections, channels, legal, legal-consent
+libs/workspace/      bkm (Business Knowledge Model)
+libs/modules/        crm (+ feature-leads, feature-contacts, feature-tasks, feature-boards), conversations
+libs/engines/        discovery, business-intelligence, insight, recommendation, rule, learning, pipeline, shared
+libs/integrations/   external provider adapters + OAuth
+libs/database/       prisma + repositories
+libs/design-system/  shadcn/ui components
+libs/shared/         utils
 ```
 
-Imports: `@kodem/workspace/core`, `@kodem/modules/crm`, `@kodem/engines/pipeline`, etc.
+Imports: `@kodem/workspace/bkm`, `@kodem/modules/crm`, `@kodem/engines/pipeline`, `@kodem/platform/ai`, etc. The full alias list is in `tsconfig.base.json`.
 
 ## Quick start
 
@@ -54,4 +59,4 @@ CI=true npx nx dev marketing
 npx shadcn@latest add button
 ```
 
-Export from `libs/shared/ui/src/index.ts` — import via `@kodem/shared/ui`.
+Components land in `libs/design-system` (see `components.json`). Export them from `libs/design-system/src/index.ts` — import via `@kodem/design-system` (`@kodem/shared/ui` is an alias to the same lib).
