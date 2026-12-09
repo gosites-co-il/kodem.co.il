@@ -7,7 +7,10 @@ import type {
   ProfileFieldSource,
   ProfileProvenanceState,
   WorkspaceSetupData,
+  BusinessKnowledge,
 } from '@kodem/contracts';
+import { parseBusinessKnowledge } from '@kodem/contracts';
+import { filterAnsweredQuestions, knowledgeCoverage, knowledgeGaps } from '@kodem/workspace/bkm';
 import { readProvenance } from './profile-merge';
 
 export type { BusinessRecordField, BusinessRecordView };
@@ -50,9 +53,10 @@ function join(values: string[] | undefined): string {
 
 export function recordFromProfile(
   profile: BusinessProfile,
-  report?: Pick<BusinessReport, 'understanding'> | null,
+  report?: Pick<BusinessReport, 'understanding' | 'questions'> | null,
   crawling = false,
 ): BusinessRecordView {
+  const knowledge = profile.knowledge ?? parseBusinessKnowledge(null);
   const provenance = readProvenance(profile);
   const labelFor = (key: keyof ProfileProvenanceState['fields']) => {
     const item = provenance.fields[key];
@@ -78,7 +82,14 @@ export function recordFromProfile(
   ].filter((item): item is BusinessRecordField => !!item);
 
   const hours = [
-    field('openingHours', 'שעות פתיחה', provenance.extras?.openingHours, labelFor('openingHours')),
+    field(
+      'openingHours',
+      'שעות פתיחה',
+      provenance.extras?.openingHours ?? knowledge.openingHours?.value.text,
+      provenance.extras?.openingHours
+        ? labelFor('openingHours')
+        : knowledgeSourceLabel(knowledge.openingHours?.source, knowledge.openingHours?.verified),
+    ),
   ].filter((item): item is BusinessRecordField => !!item);
 
   return {
@@ -88,6 +99,7 @@ export function recordFromProfile(
     syncedAt: provenance.lastSyncAt,
     sections: { identity, contacts, offers, hours },
     understandingSummary: report?.understanding?.businessSummary?.value,
+    ...knowledgeView(knowledge, report?.questions),
   };
 }
 
@@ -175,7 +187,35 @@ export function recordFromSetup(setup: WorkspaceSetupData): BusinessRecordView {
     crawling,
     sections: { identity, contacts, offers, hours: [] },
     understandingSummary: report?.understanding?.businessSummary?.value,
+    ...knowledgeView(parseBusinessKnowledge(report?.knowledge), report?.questions),
   };
+}
+
+function knowledgeView(
+  knowledge: BusinessKnowledge,
+  questions: BusinessReport['questions'] | undefined,
+): Pick<BusinessRecordView, 'knowledge' | 'knowledgeGaps' | 'knowledgeCoverage' | 'questions'> {
+  return {
+    knowledge,
+    knowledgeGaps: knowledgeGaps(knowledge),
+    knowledgeCoverage: knowledgeCoverage(knowledge),
+    questions: Array.isArray(questions) ? filterAnsweredQuestions(questions, knowledge) : [],
+  };
+}
+
+const KNOWLEDGE_SOURCE_LABEL: Record<string, string> = {
+  user: 'אישרת',
+  google_business: 'Google Business',
+  schema_org: 'האתר',
+  website: 'האתר',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  ai: 'הערכת AI',
+};
+
+function knowledgeSourceLabel(source?: string, verified?: boolean): string {
+  if (verified) return 'אישרת';
+  return source ? (KNOWLEDGE_SOURCE_LABEL[source] ?? '') : '';
 }
 
 function valuesFromFacts(

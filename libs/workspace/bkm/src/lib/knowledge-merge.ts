@@ -126,3 +126,33 @@ const ALL_TOPICS = 9;
 export function knowledgeCoverage(knowledge: BusinessKnowledge): number {
   return (ALL_TOPICS - knowledgeGaps(knowledge).length) / ALL_TOPICS;
 }
+
+/** Words that tie an owner question to a knowledge topic (Hebrew and English). */
+const TOPIC_WORDS: Partial<Record<KnowledgeTopic, RegExp>> = {
+  openingHours: /שעות|פתוח|פעילות|hours|open/i,
+  pricing: /מחיר|עלות|עולה|תמחור|price|cost/i,
+  serviceAreas: /אזור|ערים|עיר|מגיעים|area|cities|location/i,
+  paymentMethods: /תשלום|אשראי|ביט|payment/i,
+  policies: /משלוח|החזר|ביטול|אחריות|מדיניות|shipping|return|cancel|refund|policy/i,
+  faqs: /שאלות נפוצות|faq/i,
+  targetAudience: /קהל|לקוח(ות)? (יעד|אידיאלי)|audience/i,
+  advantages: /מייחד|יתרון|בידול|advantage|unique/i,
+  tone: /טון|סגנון|שפה|tone|voice/i,
+};
+
+/**
+ * Drop owner questions that the knowledge already answers ("מה שעות הפעילות?"
+ * when hours were found). Questions about anything else are kept.
+ */
+export function filterAnsweredQuestions<Q extends { question: string }>(
+  questions: Q[],
+  knowledge: BusinessKnowledge,
+): Q[] {
+  const gaps = new Set(knowledgeGaps(knowledge));
+  return questions.filter((q) => {
+    const topic = (Object.keys(TOPIC_WORDS) as KnowledgeTopic[]).find((t) =>
+      TOPIC_WORDS[t]?.test(q.question),
+    );
+    return !topic || gaps.has(topic);
+  });
+}

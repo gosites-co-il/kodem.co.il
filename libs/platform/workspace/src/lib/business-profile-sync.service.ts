@@ -23,6 +23,7 @@ import {
   recordSyncStatus,
   type NormalizedProfileFact,
 } from './profile-merge';
+import { applyKnowledgeDraft, knowledgeFromOfficialFacts } from './knowledge-sync';
 
 const PROFILE_INTEGRATIONS = new Set(['google_business', 'facebook', 'instagram']);
 
@@ -77,7 +78,10 @@ export class BusinessProfileSyncService {
     }
 
     const merged = mergeProfileFacts(current, facts);
-    let next = merged.profile;
+    let next: BusinessProfile = {
+      ...merged.profile,
+      knowledge: applyKnowledgeDraft(current.knowledge, knowledgeFromOfficialFacts(facts)),
+    };
     if (failures.length > 0) {
       next = recordSyncStatus(next, facts.length > 0 ? 'partial' : 'failed', failures[0]);
       await this.events.emit({

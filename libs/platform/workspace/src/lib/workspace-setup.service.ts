@@ -39,6 +39,7 @@ import {
   draftToBusinessProfile,
   mergeConfirmedDraft,
 } from './profile-draft.builder';
+import { applyKnowledgeDraft } from './knowledge-sync';
 import {
   buildProfileDraftFromReport,
   reportFromDraft,
@@ -1330,11 +1331,13 @@ export class WorkspaceSetupService {
       throw new Error('Business must be approved before continuing');
     }
 
-    const profile = draftToBusinessProfile(
-      workspaceId,
-      draft,
-      setup.discovered,
-    );
+    const stored = await this.profileRepo.findByWorkspace(workspaceId);
+    const profile = {
+      ...draftToBusinessProfile(workspaceId, draft, setup.discovered),
+      // Knowledge from this run is merged into what is stored, so a re-run or
+      // start-over never drops what the owner already confirmed.
+      knowledge: applyKnowledgeDraft(stored?.knowledge, setup.businessReport?.knowledge),
+    };
     await this.profileRepo.upsert(profile);
 
     if (setup.businessReport) {

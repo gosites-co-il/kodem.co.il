@@ -2,7 +2,8 @@ import { Auditable } from './types';
 import { WorkspaceId } from './ids';
 import type { BusinessUnderstanding } from './business-intelligence/understanding';
 import type { ProfileFieldStatus } from './sourced-value';
-import type { BusinessKnowledge } from './business-knowledge';
+import type { BusinessKnowledge, KnowledgeTopic } from './business-knowledge';
+import type { BiQuestion } from './business-intelligence/questions';
 
 /** Where a canonical profile field came from. */
 export type ProfileFieldSource =
@@ -63,6 +64,14 @@ export interface BusinessRecordView {
     hours: BusinessRecordField[];
   };
   understandingSummary?: string;
+  /** What the agent knows: stored on the profile, or the onboarding draft before approval. */
+  knowledge: BusinessKnowledge;
+  /** Topics the agent can't answer about yet, most important first. */
+  knowledgeGaps: KnowledgeTopic[];
+  /** Share of knowledge topics filled, 0..1. */
+  knowledgeCoverage: number;
+  /** Questions for the owner from the AI reading, minus what's already known. */
+  questions: BiQuestion[];
 }
 
 export interface BusinessTryFact {
