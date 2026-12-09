@@ -48,6 +48,7 @@ import {
 } from './report-draft.builder';
 import { BusinessSearchService, normalizeSearchState } from './business-search/business-search.service';
 import { checkWebsiteReachable } from './business-search/candidate-validation';
+import { dismissPendingBusinessSearch } from './business-search/search-dismissal';
 import {
   createGuestByName,
   resolveGuestInput,
@@ -1218,6 +1219,15 @@ export class WorkspaceSetupService {
       return this.getState(workspaceId);
     }
 
+    // A link replaces an open candidate search — close it on every path below.
+    const dismissedSearch = dismissPendingBusinessSearch(
+      setup.businessSearch,
+      new Date(),
+    );
+    if (dismissedSearch) {
+      setup.businessSearch = dismissedSearch;
+    }
+
     const existingUrl =
       setup.earlyDiscovery?.websiteUrl ?? setup.business?.websiteUrl;
     const sameDomain =
@@ -1228,6 +1238,11 @@ export class WorkspaceSetupService {
       setup.businessReport?.status === 'running'
     ) {
       // Already in flight (e.g. early discovery from identity step).
+      if (dismissedSearch) {
+        await this.workspaceRepo.updateOnboarding(workspaceId, {
+          setupData: serializeSetup(setup),
+        });
+      }
       return this.getState(workspaceId);
     }
 

@@ -12,6 +12,7 @@ import {
   BusinessCandidateCard,
   BusinessCandidateCardSkeleton,
 } from './business-candidate-card';
+import { BusinessLinkForm } from './business-link-form';
 
 const RUNNING_LINES = [
   'בודקים בגוגל',
@@ -32,7 +33,7 @@ export function BusinessSearchPanel({
 }: {
   state: SetupStateResponse;
   onRefresh: () => Promise<void>;
-  onPasteLink: (url: string) => void;
+  onPasteLink: (url: string) => Promise<void>;
 }) {
   const search = state.setup.businessSearch;
   const [selecting, setSelecting] = useState(false);
@@ -41,7 +42,6 @@ export function BusinessSearchPanel({
   const [showRefine, setShowRefine] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [hint, setHint] = useState(search?.hint ?? '');
-  const [link, setLink] = useState('');
   const [lineIndex, setLineIndex] = useState(0);
   /** Search (by startedAt) that already had its single candidate auto-selected. */
   const autoSelectedFor = useRef<string | null>(null);
@@ -50,9 +50,9 @@ export function BusinessSearchPanel({
   const candidates = search?.candidates ?? [];
   const singleCandidateId =
     status === 'done' && candidates.length === 1 ? candidates[0].id : null;
-  // A single candidate is auto-selected; keep the loading UI unless that failed.
-  const showRunning =
-    status === 'running' || selecting || (!!singleCandidateId && !error);
+  // A single candidate is auto-selected; keep the choosing UI unless that failed.
+  const showChoosing = selecting || (!!singleCandidateId && !error);
+  const showRunning = status === 'running' && !showChoosing;
 
   useEffect(() => {
     if (!showRunning) return;
@@ -117,13 +117,18 @@ export function BusinessSearchPanel({
     }
   }
 
-  function submitLink() {
-    const trimmed = link.trim();
-    if (!trimmed) return;
-    onPasteLink(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-  }
-
   if (!search) return null;
+
+  if (showChoosing) {
+    return (
+      <SetupShell centered={false}>
+        <SetupHeadline compact title="בוחרים…" />
+        <div className="space-y-3" aria-busy>
+          <BusinessCandidateCardSkeleton />
+        </div>
+      </SetupShell>
+    );
+  }
 
   if (showRunning) {
     return (
@@ -171,25 +176,7 @@ export function BusinessSearchPanel({
   );
 
   const linkInput = (
-    <form
-      className="flex gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submitLink();
-      }}
-    >
-      <Input
-        dir="ltr"
-        className="text-start"
-        value={link}
-        onChange={(e) => setLink(e.target.value)}
-        placeholder="https://instagram.com/..."
-        aria-label="לינק לאתר או לרשת"
-      />
-      <Button type="submit" variant="outline" disabled={!link.trim()}>
-        המשך
-      </Button>
-    </form>
+    <BusinessLinkForm onPasteLink={onPasteLink} onRefresh={onRefresh} />
   );
 
   const errorLine = error ? (

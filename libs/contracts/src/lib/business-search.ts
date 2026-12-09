@@ -49,6 +49,15 @@ export interface BusinessSearchState {
   attempts: number;
   startedAt: string;
   finishedAt?: string;
+  /** Set when the guest left the search for a pasted link (discoverWebsite). */
+  dismissedAt?: string;
+}
+
+/** Search sub-state of business_discovery is open: nothing picked and not dismissed. */
+export function isBusinessSearchPending(
+  search: BusinessSearchState | undefined,
+): boolean {
+  return !!search && !search.selectedCandidateId && !search.dismissedAt;
 }
 
 export interface WebSearchRequest {

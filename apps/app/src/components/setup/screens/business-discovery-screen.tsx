@@ -7,8 +7,8 @@ import type {
   BusinessAssetType,
   EarlyDiscoverySource,
   SetupSocialChannel,
-  SetupStateResponse,
 } from '@kodem/contracts';
+import { isBusinessSearchPending } from '@kodem/contracts';
 import { Checkbox } from '@kodem/design-system/components/ui/checkbox';
 import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
@@ -36,20 +36,6 @@ const DISCOVERABLE_ASSET_TYPES: readonly BusinessAssetType[] = [
 
 function assetKey(asset: BusinessAsset): string {
   return `${asset.type}|${asset.url}`;
-}
-
-/**
- * Search sub-state of business_discovery: show the panel until a candidate is
- * picked, or until the guest pasted a link (discovery started after the search).
- */
-function isSearchPending(setup: SetupStateResponse['setup']): boolean {
-  const search = setup.businessSearch;
-  if (!search || search.selectedCandidateId) return false;
-  const early = setup.earlyDiscovery;
-  if (early && Date.parse(early.startedAt) >= Date.parse(search.startedAt)) {
-    return false;
-  }
-  return true;
 }
 
 const SOCIAL_FIELDS: {
@@ -185,13 +171,18 @@ function FieldHint({
 }
 
 export function BusinessDiscoveryScreen(props: SetupScreenProps) {
-  const { state, onRefresh, retryDiscovery } = props;
-  if (isSearchPending(state.setup)) {
+  const { state, onRefresh } = props;
+  // Search sub-state: until a candidate is picked or a pasted link dismissed it.
+  if (isBusinessSearchPending(state.setup.businessSearch)) {
     return (
       <BusinessSearchPanel
         state={state}
         onRefresh={onRefresh}
-        onPasteLink={(url) => void retryDiscovery(url)}
+        onPasteLink={async (url) => {
+          // Errors propagate to the panel, which shows them under the link input.
+          await api.discoverWebsite(url);
+          await onRefresh();
+        }}
       />
     );
   }
