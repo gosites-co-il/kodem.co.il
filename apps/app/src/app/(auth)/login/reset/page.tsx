@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { Input } from '@kodem/design-system/components/ui/input';
+import { PasswordInput } from '../../../../components/auth/password-input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
@@ -71,9 +72,8 @@ function ResetForm() {
             <Label htmlFor="password" className="sr-only">
               סיסמה חדשה
             </Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               placeholder="סיסמה חדשה (לפחות 8 תווים)"
               required
               minLength={8}

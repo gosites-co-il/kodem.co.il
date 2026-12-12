@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { Input } from '@kodem/design-system/components/ui/input';
+import { PasswordInput } from './password-input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { api, isApiError } from '../../lib/api';
 import { claimGuestWorkspaceIfPending } from '../../lib/auth/claim-guest';
@@ -197,9 +198,8 @@ export function RegisterForm() {
             <Label htmlFor="password" className="sr-only">
               סיסמה
             </Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               placeholder="סיסמה (לפחות 8 תווים)"
               autoComplete="new-password"
               required
