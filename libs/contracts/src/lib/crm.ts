@@ -1,14 +1,15 @@
 import { Auditable } from './types';
 import { WorkspaceId } from './ids';
 
-export const LEAD_STATUSES = [
-  'new',
-  'contacted',
-  'qualified',
-  'lost',
-] as const;
+/**
+ * A lead's stage: the id of a CrmStage in the workspace's CRM settings.
+ * Leads created before stages were configurable hold one of
+ * LEGACY_LEAD_STATUSES; resolveLeadStage maps those onto the stages.
+ */
+export type LeadStatus = string;
 
-export type LeadStatus = (typeof LEAD_STATUSES)[number];
+/** Statuses written before custom stages; still written as "new" by intake. */
+export const LEGACY_LEAD_STATUSES = ['new', 'contacted', 'qualified', 'lost'] as const;
 
 export const TASK_STATUSES = ['pending', 'in_progress', 'completed'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -168,4 +169,44 @@ export interface CrmSettings {
   stages: CrmStage[];
   groups: CrmContactGroup[];
   fields: CrmCustomField[];
+}
+
+/** Stages a workspace gets until it edits them in Settings > CRM. */
+export const DEFAULT_CRM_STAGES: readonly CrmStage[] = [
+  { id: 'stage_new', label: 'ליד חדש', color: '#A855F7', position: 0 },
+  { id: 'stage_progress', label: 'בתהליך', color: '#F97316', position: 1 },
+  { id: 'stage_customer', label: 'לקוח משלם', color: '#22C55E', position: 2 },
+  { id: 'stage_irrelevant', label: 'לא רלוונטי', color: '#64748B', position: 3 },
+];
+
+/** Where each legacy status lands when the default stage still exists. */
+const LEGACY_STAGE_OF: Record<string, string> = {
+  contacted: 'stage_progress',
+  qualified: 'stage_progress',
+  lost: 'stage_irrelevant',
+};
+
+/** The workspace's stages in order, or the defaults when none are saved. */
+export function crmStagesOrDefault(stages: readonly CrmStage[] | null | undefined): CrmStage[] {
+  const list = stages?.length ? stages : DEFAULT_CRM_STAGES;
+  return [...list].sort((a, b) => a.position - b.position);
+}
+
+/**
+ * The stage a lead is in. An exact stage id wins; a legacy status maps to its
+ * default stage when that still exists; anything else (including "new") is
+ * the first stage.
+ */
+export function resolveLeadStage(status: string | null | undefined, stages: readonly CrmStage[]): CrmStage {
+  const ordered = crmStagesOrDefault(stages);
+  const exact = ordered.find((stage) => stage.id === status);
+  if (exact) return exact;
+  const legacy = status ? LEGACY_STAGE_OF[status] : undefined;
+  return ordered.find((stage) => stage.id === legacy) ?? ordered[0];
+}
+
+/** Every stored status value that resolves to this stage (for queries and moves). */
+export function leadStatusesForStage(stageId: string, stages: readonly CrmStage[]): string[] {
+  const values = [stageId, ...LEGACY_LEAD_STATUSES];
+  return values.filter((value, index) => values.indexOf(value) === index && resolveLeadStage(value, stages).id === stageId);
 }

@@ -729,11 +729,16 @@ export const api = {
     return request<CrmSettings>('/crm/settings');
   },
 
-  saveCrmSettings(body: CrmSettings) {
+  /** `moveLeads`: removed stage id -> stage its leads move to. */
+  saveCrmSettings(body: CrmSettings, moveLeads?: Record<string, string>) {
     return request<CrmSettings>('/crm/settings', {
       method: 'PUT',
-      body: JSON.stringify(body),
+      body: JSON.stringify(moveLeads ? { ...body, moveLeads } : body),
     });
+  },
+
+  getCrmLeadStageCounts() {
+    return request<{ counts: Record<string, number> }>('/crm/leads/stage-counts');
   },
 
   listCrmLeads() {

@@ -27,6 +27,7 @@ import { ScrollArea } from '@kodem/design-system/components/ui/scroll-area';
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
 import { cn } from '@kodem/design-system/lib/utils';
 import { api, isApiError } from '../../lib/api';
+import { useCrmStages } from '../../lib/use-crm-stages';
 import { CrmEmpty, CrmError, CrmLoading, CrmStatusBadge } from '../crm/crm-ui';
 import {
   CONVERSATION_CHANNEL_LABELS,
@@ -118,10 +119,11 @@ function FilterChip({
 }
 
 function CustomerRail({ conversation }: { conversation: ConversationDetail }) {
+  const stages = useCrmStages();
   const facts = [
     ['טלפון', conversation.contact.phone || '—'],
     ['אימייל', conversation.contact.email || '—'],
-    ['סטטוס ליד', conversationLeadLabel(conversation.lead?.status)],
+    ['סטטוס ליד', conversationLeadLabel(conversation.lead?.status, stages)],
     ['מקור', CONVERSATION_CHANNEL_LABELS[conversation.channel]],
     ...(conversation.utmSource || conversation.utmMedium || conversation.utmCampaign
       ? [[

@@ -201,10 +201,8 @@ export class CrmLeadRepository {
 
     const row = await this.db.crmLead.update({
       where: { id },
-      data: {
-        contactId,
-        status: 'qualified',
-      },
+      // Converting keeps the lead's stage; the owner moves it.
+      data: { contactId },
     });
     return mapLead(row);
   }
@@ -218,6 +216,26 @@ export class CrmLeadRepository {
 
   async countByWorkspace(workspaceId: WorkspaceId): Promise<number> {
     return this.db.crmLead.count({ where: { workspaceId } });
+  }
+
+  /** Lead counts per stored status value. */
+  async countByStatus(workspaceId: WorkspaceId): Promise<Record<string, number>> {
+    const rows = await this.db.crmLead.groupBy({
+      by: ['status'],
+      where: { workspaceId },
+      _count: { _all: true },
+    });
+    return Object.fromEntries(rows.map((row) => [row.status, row._count._all]));
+  }
+
+  /** Move every lead whose status is one of `from` to `to`. Returns how many moved. */
+  async moveStatuses(workspaceId: WorkspaceId, from: string[], to: string): Promise<number> {
+    if (!from.length) return 0;
+    const result = await this.db.crmLead.updateMany({
+      where: { workspaceId, status: { in: from } },
+      data: { status: to },
+    });
+    return result.count;
   }
 }
 

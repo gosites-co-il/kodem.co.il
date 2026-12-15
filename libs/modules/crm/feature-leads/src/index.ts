@@ -1,25 +1,46 @@
 import {
   ConvertLeadInput,
   CreateLeadInput,
+  CrmStage,
   Lead,
   LeadStatus,
   UpdateLeadInput,
   WorkspaceId,
+  crmStagesOrDefault,
+  resolveLeadStage,
 } from '@kodem/contracts';
 import {
   CrmContactRepository,
   CrmLeadRepository,
+  CrmSettingsRepository,
   PrismaEventStore,
 } from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 
 export type { Lead, CrmLead } from '@kodem/contracts';
-export { LEAD_STATUSES } from '@kodem/contracts';
 export type { LeadStatus } from '@kodem/contracts';
+export * from './crm-settings.service';
+
+/** The stage is not one of the workspace's CRM stages. */
+export class InvalidLeadStageError extends Error {
+  constructor() {
+    super('השלב לא קיים בהגדרות ה-CRM');
+    this.name = 'InvalidLeadStageError';
+  }
+}
+
+/** The workspace's stages, in order (defaults until it edits them). */
+export async function workspaceCrmStages(
+  workspaceId: WorkspaceId,
+  settings: Pick<CrmSettingsRepository, 'find'> = new CrmSettingsRepository(),
+): Promise<CrmStage[]> {
+  return crmStagesOrDefault((await settings.find(workspaceId))?.stages);
+}
 
 export class LeadService {
   private readonly leads = new CrmLeadRepository();
   private readonly contacts = new CrmContactRepository();
+  private readonly settings = new CrmSettingsRepository();
   private readonly eventBus = new KodemEventBus(new PrismaEventStore());
 
   create(workspaceId: WorkspaceId, input: CreateLeadInput): Promise<Lead> {
@@ -33,8 +54,11 @@ export class LeadService {
     if (!input.name?.trim()) {
       throw new Error('Lead name is required');
     }
+    const stages = await workspaceCrmStages(workspaceId, this.settings);
+    const status = input.status ?? stages[0].id;
+    if (!stages.some((stage) => stage.id === status)) throw new InvalidLeadStageError();
 
-    const lead = await this.leads.create(workspaceId, input);
+    const lead = await this.leads.create(workspaceId, { ...input, status });
     await this.eventBus.emit({
       type: EVENT_TYPES.LEAD_CREATED,
       workspaceId,
@@ -61,9 +85,29 @@ export class LeadService {
     id: string,
     input: UpdateLeadInput,
   ): Promise<Lead> {
+    const existing = await this.leads.findById(workspaceId, id);
+    if (!existing) {
+      throw new Error('Lead not found');
+    }
+
+    let stageChange: { from: string; to: string } | null = null;
+    if (input.status !== undefined) {
+      const stages = await workspaceCrmStages(workspaceId, this.settings);
+      if (!stages.some((stage) => stage.id === input.status)) throw new InvalidLeadStageError();
+      const from = resolveLeadStage(existing.status, stages).id;
+      if (from !== input.status) stageChange = { from, to: input.status };
+    }
+
     const updated = await this.leads.update(workspaceId, id, input);
     if (!updated) {
       throw new Error('Lead not found');
+    }
+    if (stageChange) {
+      await this.eventBus.emit({
+        type: EVENT_TYPES.LEAD_STAGE_CHANGED,
+        workspaceId,
+        payload: { leadId: id, name: updated.name, ...stageChange },
+      });
     }
     return updated;
   }
@@ -119,10 +163,30 @@ export class LeadService {
   }
 
   async delete(workspaceId: WorkspaceId, id: string): Promise<void> {
-    const deleted = await this.leads.delete(workspaceId, id);
-    if (!deleted) {
+    const existing = await this.leads.findById(workspaceId, id);
+    const deleted = existing ? await this.leads.delete(workspaceId, id) : false;
+    if (!existing || !deleted) {
       throw new Error('Lead not found');
     }
+    await this.eventBus.emit({
+      type: EVENT_TYPES.LEAD_DELETED,
+      workspaceId,
+      payload: { leadId: id, name: existing.name },
+    });
+  }
+
+  /** How many leads are in each stage (legacy statuses counted in their stage). */
+  async stageCounts(workspaceId: WorkspaceId): Promise<Record<string, number>> {
+    const [stages, byStatus] = await Promise.all([
+      workspaceCrmStages(workspaceId, this.settings),
+      this.leads.countByStatus(workspaceId),
+    ]);
+    const counts: Record<string, number> = Object.fromEntries(stages.map((stage) => [stage.id, 0]));
+    for (const [status, count] of Object.entries(byStatus)) {
+      const stage = resolveLeadStage(status, stages);
+      counts[stage.id] = (counts[stage.id] ?? 0) + count;
+    }
+    return counts;
   }
 
   count(workspaceId: WorkspaceId): Promise<number> {

@@ -11,9 +11,9 @@ import {
   CardTitle,
 } from '@kodem/design-system/components/ui/card';
 import { api, isApiError } from '../../lib/api';
+import { useCrmStages } from '../../lib/use-crm-stages';
 import type { CrmOverviewResponse } from '../../lib/crm';
 import {
-  CRM_LEAD_STATUS_LABELS,
   CRM_PRESET_LABELS,
   CRM_TASK_STATUS_LABELS,
 } from '../../lib/crm';
@@ -24,9 +24,11 @@ import {
   CrmListRow,
   CrmLoading,
   CrmStatusBadge,
+  LeadStageBadge,
 } from './crm-ui';
 
 export function CrmHub() {
+  const stages = useCrmStages();
   const [data, setData] = useState<CrmOverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -151,9 +153,7 @@ export function CrmHub() {
                       href={`/crm/leads/${lead.id}`}
                       title={lead.name}
                       meta={
-                        <CrmStatusBadge>
-                          {CRM_LEAD_STATUS_LABELS[lead.status]}
-                        </CrmStatusBadge>
+                        <LeadStageBadge status={lead.status} stages={stages} />
                       }
                     />
                   ))

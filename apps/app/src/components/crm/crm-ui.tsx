@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveLeadStage, type CrmStage } from '@kodem/contracts';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@kodem/design-system/components/ui/button';
@@ -85,6 +86,17 @@ export function CrmStatusBadge({
       )}
     >
       {children}
+    </Badge>
+  );
+}
+
+/** A lead's stage in the stage's own color. */
+export function LeadStageBadge({ status, stages }: { status?: string; stages: readonly CrmStage[] }) {
+  const stage = resolveLeadStage(status, stages);
+  return (
+    <Badge variant="outline" className="shrink-0 gap-1.5 bg-background font-medium">
+      <span className="size-2 rounded-full" style={{ backgroundColor: stage.color }} aria-hidden />
+      {stage.label}
     </Badge>
   );
 }

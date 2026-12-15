@@ -18,7 +18,7 @@ import type {
   PlatformContext,
   UpdateLeadInput,
 } from '@kodem/contracts';
-import { LEAD_STATUSES, LeadService } from '@kodem/modules/crm';
+import { InvalidLeadStageError, LeadService } from '@kodem/modules/crm';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ModuleGuard } from '../auth/guards/module.guard';
 import { RequireModule } from '../auth/decorators/require-module.decorator';
@@ -34,6 +34,12 @@ export class CrmLeadsController {
   async list(@CurrentContext() context: PlatformContext) {
     const leads = await this.leads.list(context.workspace.id);
     return { leads };
+  }
+
+  /** Leads per stage, for the pipeline and for deleting a stage. */
+  @Get('stage-counts')
+  async stageCounts(@CurrentContext() context: PlatformContext) {
+    return { counts: await this.leads.stageCounts(context.workspace.id) };
   }
 
   @Get(':id')
@@ -71,6 +77,9 @@ export class CrmLeadsController {
       const lead = await this.leads.update(context.workspace.id, id, body);
       return { lead };
     } catch (error) {
+      if (error instanceof InvalidLeadStageError) {
+        throw new BadRequestException(error.message);
+      }
       if (error instanceof Error && error.message === 'Lead not found') {
         throw new NotFoundException(error.message);
       }
@@ -86,7 +95,7 @@ export class CrmLeadsController {
     @Param('id') id: string,
     @Body() body: { status: LeadStatus },
   ) {
-    if (!LEAD_STATUSES.includes(body.status)) {
+    if (typeof body?.status !== 'string' || !body.status.trim()) {
       throw new BadRequestException('Invalid lead status');
     }
     try {
@@ -97,6 +106,9 @@ export class CrmLeadsController {
       );
       return { lead };
     } catch (error) {
+      if (error instanceof InvalidLeadStageError) {
+        throw new BadRequestException(error.message);
+      }
       if (error instanceof Error && error.message === 'Lead not found') {
         throw new NotFoundException(error.message);
       }
@@ -120,6 +132,9 @@ export class CrmLeadsController {
       );
       return result;
     } catch (error) {
+      if (error instanceof InvalidLeadStageError) {
+        throw new BadRequestException(error.message);
+      }
       if (error instanceof Error && error.message === 'Lead not found') {
         throw new NotFoundException(error.message);
       }
@@ -138,6 +153,9 @@ export class CrmLeadsController {
     try {
       await this.leads.delete(context.workspace.id, id);
     } catch (error) {
+      if (error instanceof InvalidLeadStageError) {
+        throw new BadRequestException(error.message);
+      }
       if (error instanceof Error && error.message === 'Lead not found') {
         throw new NotFoundException(error.message);
       }

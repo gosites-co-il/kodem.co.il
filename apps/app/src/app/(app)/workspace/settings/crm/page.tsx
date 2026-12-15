@@ -29,6 +29,7 @@ import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { Switch } from '@kodem/design-system/components/ui/switch';
 import { api, isApiError } from '../../../../../lib/api';
+import { loadCrmStages } from '../../../../../lib/use-crm-stages';
 
 const COLORS = [
   '#6366F1',
@@ -171,6 +172,9 @@ export default function SettingsCrmPage() {
   const [fieldType, setFieldType] = useState<CrmCustomFieldType>('text');
   const [aiOnly, setAiOnly] = useState(false);
   const [active, setActive] = useState(true);
+  /** Leads in the stage being edited, and where they go if it is deleted. */
+  const [stageLeads, setStageLeads] = useState(0);
+  const [moveTo, setMoveTo] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -185,13 +189,14 @@ export default function SettingsCrmPage() {
     void load();
   }, [load]);
 
-  async function persist(next: CrmSettings) {
+  async function persist(next: CrmSettings, moveLeads?: Record<string, string>) {
     setSaving(true);
     setError(null);
     const previous = settings;
     setSettings(next);
     try {
-      setSettings(await api.saveCrmSettings(next));
+      setSettings(await api.saveCrmSettings(next, moveLeads));
+      void loadCrmStages(true);
     } catch (err) {
       setSettings(previous);
       setError(isApiError(err) ? err.message : 'שמירת ההגדרות נכשלה');
@@ -204,7 +209,15 @@ export default function SettingsCrmPage() {
     setEditingId(stage?.id ?? null);
     setLabel(stage?.label ?? '');
     setColor(stage?.color ?? COLORS[1]);
+    setStageLeads(0);
+    setMoveTo(settings?.stages.find((s) => s.id !== stage?.id)?.id ?? '');
     setStageOpen(true);
+    if (stage) {
+      api
+        .getCrmLeadStageCounts()
+        .then((res) => setStageLeads(res.counts[stage.id] ?? 0))
+        .catch(() => setStageLeads(0));
+    }
   }
 
   function openGroup(group?: CrmContactGroup) {
@@ -260,13 +273,17 @@ export default function SettingsCrmPage() {
 
   function deleteStage() {
     if (!settings || !editingId || settings.stages.length < 2) return;
+    if (stageLeads > 0 && !moveTo) return;
     setStageOpen(false);
-    void persist({
-      ...settings,
-      stages: settings.stages
-        .filter((stage) => stage.id !== editingId)
-        .map((stage, position) => ({ ...stage, position })),
-    });
+    void persist(
+      {
+        ...settings,
+        stages: settings.stages
+          .filter((stage) => stage.id !== editingId)
+          .map((stage, position) => ({ ...stage, position })),
+      },
+      stageLeads > 0 ? { [editingId]: moveTo } : undefined,
+    );
   }
 
   function saveGroup(event: React.FormEvent) {
@@ -519,6 +536,28 @@ export default function SettingsCrmPage() {
               />
             </div>
             <ColorPicker value={color} onChange={setColor} />
+            {editingId && stageLeads > 0 ? (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+                <Label htmlFor="stage-move">
+                  {stageLeads === 1 ? 'ליד אחד נמצא בשלב הזה.' : `${stageLeads} לידים נמצאים בשלב הזה.`} אם
+                  תמחקו אותו, הם יעברו לשלב:
+                </Label>
+                <select
+                  id="stage-move"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={moveTo}
+                  onChange={(event) => setMoveTo(event.target.value)}
+                >
+                  {settings?.stages
+                    .filter((stage) => stage.id !== editingId)
+                    .map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.label}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ) : null}
             <SheetFooter className="mt-auto">
               {editingId ? (
                 <Button

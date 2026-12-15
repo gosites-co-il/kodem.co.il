@@ -10,19 +10,20 @@ import {
 import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { api, isApiError } from '../../lib/api';
+import { useCrmStages } from '../../lib/use-crm-stages';
 import type { Lead } from '../../lib/crm';
-import { CRM_LEAD_STATUS_LABELS } from '../../lib/crm';
 import { CrmShell } from './crm-shell';
 import {
   CrmEmpty,
   CrmError,
   CrmListRow,
   CrmLoading,
-  CrmStatusBadge,
   CrmSubmitButton,
+  LeadStageBadge,
 } from './crm-ui';
 
 export function LeadsPage() {
+  const stages = useCrmStages();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -139,9 +140,7 @@ export function LeadsPage() {
                   title={lead.name}
                   subtitle={lead.email || lead.phone || lead.source || undefined}
                   meta={
-                    <CrmStatusBadge>
-                      {CRM_LEAD_STATUS_LABELS[lead.status]}
-                    </CrmStatusBadge>
+                    <LeadStageBadge status={lead.status} stages={stages} />
                   }
                 />
               ))

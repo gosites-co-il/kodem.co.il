@@ -3,6 +3,19 @@
   "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/modules/crm/feature-leads/src",
   "projectType": "library",
-  "tags": ["scope:module", "type:feature"],
-  "targets": {}
+  "tags": [
+    "scope:module",
+    "type:feature"
+  ],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": [
+        "{workspaceRoot}/coverage/libs/modules/crm/feature-leads"
+      ],
+      "options": {
+        "jestConfig": "libs/modules/crm/feature-leads/jest.config.cts"
+      }
+    }
+  }
 }

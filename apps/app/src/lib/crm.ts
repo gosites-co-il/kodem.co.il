@@ -29,13 +29,6 @@ export type CrmOverviewResponse = {
   recentBoards: CrmBoard[];
 };
 
-export const CRM_LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
-  new: 'חדש',
-  contacted: 'נוצר קשר',
-  qualified: 'מתאים',
-  lost: 'אבד',
-};
-
 export const CRM_TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   pending: 'ממתין',
   in_progress: 'בתהליך',

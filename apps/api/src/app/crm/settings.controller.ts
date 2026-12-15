@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Put,
@@ -13,20 +14,17 @@ import type {
   CrmStage,
   PlatformContext,
 } from '@kodem/contracts';
-import { CrmSettingsRepository } from '@kodem/database';
+import {
+  CrmSettingsService,
+  InvalidStageMoveError,
+  StageHasLeadsError,
+} from '@kodem/modules/crm';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ModuleGuard } from '../auth/guards/module.guard';
 import { RequireModule } from '../auth/decorators/require-module.decorator';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
-
-const DEFAULT_STAGES: CrmStage[] = [
-  { id: 'stage_new', label: 'ליד חדש', color: '#A855F7', position: 0 },
-  { id: 'stage_progress', label: 'בתהליך', color: '#F97316', position: 1 },
-  { id: 'stage_customer', label: 'לקוח משלם', color: '#22C55E', position: 2 },
-  { id: 'stage_irrelevant', label: 'לא רלוונטי', color: '#64748B', position: 3 },
-];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
@@ -101,21 +99,26 @@ function parseSettings(body: unknown): CrmSettings {
   return { stages, groups, fields };
 }
 
+/** `moveLeads`: removed stage id -> stage id its leads move to. */
+function parseMoves(body: unknown): Record<string, string> {
+  const raw = asRecord(asRecord(body)?.moveLeads);
+  if (!raw) return {};
+  const moves: Record<string, string> = {};
+  for (const [from, to] of Object.entries(raw)) {
+    if (typeof to === 'string' && to.trim()) moves[from] = to.trim();
+  }
+  return moves;
+}
+
 @Controller('crm/settings')
 @UseGuards(JwtAuthGuard, ModuleGuard)
 @RequireModule('crm')
 export class CrmSettingsController {
-  private readonly settings = new CrmSettingsRepository();
+  private readonly settings = new CrmSettingsService();
 
   @Get()
-  async read(@CurrentContext() context: PlatformContext) {
-    const existing = await this.settings.find(context.workspace.id);
-    if (existing) return existing;
-    return this.settings.save(context.workspace.id, {
-      stages: DEFAULT_STAGES,
-      groups: [],
-      fields: [],
-    });
+  read(@CurrentContext() context: PlatformContext) {
+    return this.settings.get(context.workspace.id);
   }
 
   @Put()
@@ -124,6 +127,14 @@ export class CrmSettingsController {
     @Body() body: unknown,
   ) {
     const next = parseSettings(body);
-    return this.settings.save(context.workspace.id, next);
+    try {
+      return await this.settings.save(context.workspace.id, next, parseMoves(body));
+    } catch (err) {
+      if (err instanceof StageHasLeadsError) {
+        throw new ConflictException({ message: err.message, code: 'stage_has_leads', stages: err.stages });
+      }
+      if (err instanceof InvalidStageMoveError) throw new BadRequestException(err.message);
+      throw err;
+    }
   }
 }

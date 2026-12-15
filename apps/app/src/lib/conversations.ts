@@ -1,5 +1,5 @@
-import type { ChannelType, ConversationStatus, LeadStatus } from '@kodem/contracts';
-import { CRM_LEAD_STATUS_LABELS } from './crm';
+import type { ChannelType, ConversationStatus, CrmStage, LeadStatus } from '@kodem/contracts';
+import { resolveLeadStage } from '@kodem/contracts';
 
 export const CONVERSATION_CHANNEL_LABELS: Record<ChannelType, string> = {
   whatsapp: 'וואטסאפ',
@@ -17,9 +17,9 @@ export const CONVERSATION_STATUS_LABELS: Record<ConversationStatus, string> = {
   closed: 'סגורה',
 };
 
-export function conversationLeadLabel(status: LeadStatus | undefined): string {
+export function conversationLeadLabel(status: LeadStatus | undefined, stages: readonly CrmStage[]): string {
   if (!status) return 'אין ליד';
-  return CRM_LEAD_STATUS_LABELS[status];
+  return resolveLeadStage(status, stages).label;
 }
 
 export function formatConversationTime(value: string | Date): string {

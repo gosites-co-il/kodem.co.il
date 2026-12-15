@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { LeadStatus } from '@kodem/contracts';
-import { LEAD_STATUSES } from '@kodem/contracts';
+import { resolveLeadStage } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Card,
@@ -24,15 +24,14 @@ import {
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
 import { api, isApiError } from '../../lib/api';
 import type { Lead, Task } from '../../lib/crm';
-import {
-  CRM_LEAD_STATUS_LABELS,
-  CRM_TASK_STATUS_LABELS,
-} from '../../lib/crm';
+import { CRM_TASK_STATUS_LABELS } from '../../lib/crm';
+import { useCrmStages } from '../../lib/use-crm-stages';
 import { CrmShell } from './crm-shell';
 import { CrmError, CrmLoading, CrmStatusBadge, CrmSubmitButton } from './crm-ui';
 
 export function LeadDetailPage({ leadId }: { leadId: string }) {
   const router = useRouter();
+  const stages = useCrmStages();
   const [lead, setLead] = useState<Lead | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -253,18 +252,25 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>סטטוס</Label>
+                <Label>שלב</Label>
                 <Select
-                  value={lead.status}
+                  value={resolveLeadStage(lead.status, stages).id}
                   onValueChange={(value) => void changeStatus(value as LeadStatus)}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {LEAD_STATUSES.map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {CRM_LEAD_STATUS_LABELS[status]}
+                    {stages.map((stage) => (
+                      <SelectItem key={stage.id} value={stage.id}>
+                        <span className="flex items-center gap-2">
+                          <span
+                            className="size-2 rounded-full"
+                            style={{ backgroundColor: stage.color }}
+                            aria-hidden
+                          />
+                          {stage.label}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
