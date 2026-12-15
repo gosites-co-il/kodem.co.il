@@ -76,6 +76,10 @@ import type {
   AdminUserListItem,
   AdminWorkspaceDetail,
   AdminWorkspaceListItem,
+  ContactListQuery,
+  ContactListResult,
+  LeadListQuery,
+  LeadListResult,
 } from '@kodem/contracts';
 
 import { API_URL } from './constants';
@@ -96,6 +100,16 @@ export function createApiError(status: number, message: string): ApiError {
   error.name = 'ApiError';
   error.status = status;
   return error;
+}
+
+/** `?a=1&b=x` from the set values of a list query ('' when none). */
+function crmQueryString(query: object): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
 }
 
 export function isApiError(error: unknown): error is ApiError {
@@ -741,8 +755,8 @@ export const api = {
     return request<{ counts: Record<string, number> }>('/crm/leads/stage-counts');
   },
 
-  listCrmLeads() {
-    return request<{ leads: Lead[] }>('/crm/leads');
+  listCrmLeads(query: LeadListQuery = {}) {
+    return request<LeadListResult>(`/crm/leads${crmQueryString(query)}`);
   },
 
   getCrmLead(id: string) {
@@ -794,8 +808,8 @@ export const api = {
     return request<void>(`/crm/leads/${id}`, { method: 'DELETE' });
   },
 
-  listCrmContacts() {
-    return request<{ contacts: Contact[] }>('/crm/contacts');
+  listCrmContacts(query: ContactListQuery = {}) {
+    return request<ContactListResult>(`/crm/contacts${crmQueryString(query)}`);
   },
 
   getCrmContact(id: string) {

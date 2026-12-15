@@ -1,5 +1,8 @@
 import {
   Contact,
+  ContactListQuery,
+  ContactListResult,
+  crmPage,
   CreateContactInput,
   UpdateContactInput,
   WorkspaceId,
@@ -23,6 +26,16 @@ export class ContactService {
 
   list(workspaceId: WorkspaceId): Promise<Contact[]> {
     return this.contacts.findByWorkspace(workspaceId);
+  }
+
+  async search(workspaceId: WorkspaceId, query: ContactListQuery): Promise<ContactListResult> {
+    const { page, pageSize } = crmPage(query.page, query.limit);
+    const { contacts, total } = await this.contacts.search(workspaceId, {
+      q: query.q,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    return { contacts, total, page, pageSize };
   }
 
   get(workspaceId: WorkspaceId, id: string): Promise<Contact | null> {

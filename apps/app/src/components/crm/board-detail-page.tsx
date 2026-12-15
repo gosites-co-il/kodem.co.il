@@ -66,8 +66,8 @@ export function BoardDetailPage({ boardId }: { boardId: string }) {
         await Promise.all([
           api.getCrmBoard(boardId),
           api.listCrmPresets(),
-          api.listCrmLeads(),
-          api.listCrmContacts(),
+          api.listCrmLeads({ limit: 200 }),
+          api.listCrmContacts({ limit: 200 }),
           api.listCrmTasks(),
         ]);
       setBoard(boardRes.board);
@@ -95,8 +95,8 @@ export function BoardDetailPage({ boardId }: { boardId: string }) {
           await Promise.all([
             api.getCrmBoard(boardId),
             api.listCrmPresets(),
-            api.listCrmLeads(),
-            api.listCrmContacts(),
+            api.listCrmLeads({ limit: 200 }),
+            api.listCrmContacts({ limit: 200 }),
             api.listCrmTasks(),
           ]);
         if (ignore) return;

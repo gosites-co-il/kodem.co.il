@@ -212,3 +212,49 @@ export function leadStatusesForStage(stageId: string, stages: readonly CrmStage[
   const values = [stageId, ...LEGACY_LEAD_STATUSES];
   return values.filter((value, index) => values.indexOf(value) === index && resolveLeadStage(value, stages).id === stageId);
 }
+
+export const CRM_LIST_PAGE_SIZE = 50;
+export const CRM_LIST_MAX_PAGE_SIZE = 200;
+
+/** Lead list filters. `assignee`: a user id, "me" or "none". */
+export interface LeadListQuery {
+  q?: string;
+  stage?: string;
+  source?: string;
+  assignee?: string;
+  sort?: 'created' | 'updated';
+  page?: number;
+  limit?: number;
+}
+
+export interface LeadListResult {
+  leads: Lead[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Every source the workspace's leads came from, for the filter. */
+  sources: string[];
+}
+
+export interface ContactListQuery {
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ContactListResult {
+  contacts: Contact[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** Page and page size from untrusted input, within limits. */
+export function crmPage(page: unknown, limit: unknown): { page: number; pageSize: number } {
+  const p = Math.floor(Number(page));
+  const l = Math.floor(Number(limit));
+  return {
+    page: Number.isFinite(p) && p >= 1 ? p : 1,
+    pageSize: Number.isFinite(l) && l >= 1 ? Math.min(l, CRM_LIST_MAX_PAGE_SIZE) : CRM_LIST_PAGE_SIZE,
+  };
+}

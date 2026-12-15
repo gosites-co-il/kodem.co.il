@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import type {
@@ -28,10 +29,15 @@ import { CurrentContext } from '../auth/decorators/current-context.decorator';
 export class CrmContactsController {
   private readonly contacts = new ContactService();
 
+  /** ?q=&page=&limit= */
   @Get()
-  async list(@CurrentContext() context: PlatformContext) {
-    const contacts = await this.contacts.list(context.workspace.id);
-    return { contacts };
+  list(@CurrentContext() context: PlatformContext, @Query() query: Record<string, unknown>) {
+    const text = (key: string) => (typeof query[key] === 'string' ? (query[key] as string) : undefined);
+    return this.contacts.search(context.workspace.id, {
+      q: text('q'),
+      page: Number(text('page')) || undefined,
+      limit: Number(text('limit')) || undefined,
+    });
   }
 
   @Get(':id')

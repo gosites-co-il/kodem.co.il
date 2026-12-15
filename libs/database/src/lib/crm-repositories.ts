@@ -16,6 +16,53 @@ import {
   createId,
 } from '@kodem/contracts';
 import { getPrismaClient } from './client';
+import type { Prisma } from './client';
+
+/** Lead search after the service resolved stage, "me" and "none". */
+export interface LeadSearch {
+  q?: string;
+  /** Stored status values of the chosen stage. */
+  statuses?: string[];
+  source?: string;
+  /** A user id, null for unassigned, undefined for anyone. */
+  assigneeId?: string | null;
+  sort?: 'created' | 'updated';
+  skip: number;
+  take: number;
+}
+
+/** Ways a phone may be typed: as entered, digits only, and 0… vs +972…. */
+function phoneVariants(q: string): string[] {
+  const digits = q.replace(/\D/g, '');
+  if (digits.length < 3) return [];
+  const variants = new Set([digits]);
+  if (digits.startsWith('0')) variants.add(`972${digits.slice(1)}`);
+  if (digits.startsWith('972')) variants.add(`0${digits.slice(3)}`);
+  return [...variants];
+}
+
+/** Text search over name, email and phone, case-insensitive. */
+export function crmTextFilter(q: string | undefined): Prisma.CrmLeadWhereInput[] {
+  const text = q?.trim().slice(0, 100);
+  if (!text) return [];
+  return [
+    { name: { contains: text, mode: 'insensitive' } },
+    { email: { contains: text, mode: 'insensitive' } },
+    { phone: { contains: text } },
+    ...phoneVariants(text).map((v) => ({ phone: { contains: v } })),
+  ];
+}
+
+/** Always scoped to the workspace. */
+export function buildLeadWhere(workspaceId: WorkspaceId, search: Omit<LeadSearch, 'skip' | 'take' | 'sort'>): Prisma.CrmLeadWhereInput {
+  const where: Prisma.CrmLeadWhereInput = { workspaceId };
+  const text = crmTextFilter(search.q);
+  if (text.length) where.OR = text;
+  if (search.statuses) where.status = { in: search.statuses };
+  if (search.source?.trim()) where.source = search.source.trim();
+  if (search.assigneeId !== undefined) where.assigneeId = search.assigneeId;
+  return where;
+}
 
 type LeadRow = {
   id: string;
@@ -220,6 +267,31 @@ export class CrmLeadRepository {
     return this.db.crmLead.count({ where: { workspaceId } });
   }
 
+  async search(workspaceId: WorkspaceId, search: LeadSearch): Promise<{ leads: Lead[]; total: number }> {
+    const where = buildLeadWhere(workspaceId, search);
+    const [rows, total] = await this.db.$transaction([
+      this.db.crmLead.findMany({
+        where,
+        orderBy: search.sort === 'updated' ? { updatedAt: 'desc' } : { createdAt: 'desc' },
+        skip: search.skip,
+        take: search.take,
+      }),
+      this.db.crmLead.count({ where }),
+    ]);
+    return { leads: rows.map(mapLead), total };
+  }
+
+  /** Distinct lead sources in the workspace, for the filter. */
+  async sources(workspaceId: WorkspaceId): Promise<string[]> {
+    const rows = await this.db.crmLead.findMany({
+      where: { workspaceId, source: { not: null } },
+      distinct: ['source'],
+      select: { source: true },
+      take: 100,
+    });
+    return rows.map((row) => row.source).filter((s): s is string => Boolean(s)).sort();
+  }
+
   /** Set or clear the lead's assignee. Null when the lead is not in this workspace. */
   async assign(workspaceId: WorkspaceId, id: string, assigneeId: string | null): Promise<Lead | null> {
     const result = await this.db.crmLead.updateMany({
@@ -277,6 +349,19 @@ export class CrmContactRepository {
       orderBy: { createdAt: 'desc' },
     });
     return rows.map(mapContact);
+  }
+
+  async search(
+    workspaceId: WorkspaceId,
+    search: { q?: string; skip: number; take: number },
+  ): Promise<{ contacts: Contact[]; total: number }> {
+    const text = crmTextFilter(search.q) as Prisma.CrmContactWhereInput[];
+    const where: Prisma.CrmContactWhereInput = text.length ? { workspaceId, OR: text } : { workspaceId };
+    const [rows, total] = await this.db.$transaction([
+      this.db.crmContact.findMany({ where, orderBy: { createdAt: 'desc' }, skip: search.skip, take: search.take }),
+      this.db.crmContact.count({ where }),
+    ]);
+    return { contacts: rows.map(mapContact), total };
   }
 
   async findById(

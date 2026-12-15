@@ -6,6 +6,10 @@ import {
   LeadStatus,
   UpdateLeadInput,
   UserId,
+  LeadListQuery,
+  LeadListResult,
+  crmPage,
+  leadStatusesForStage,
   WorkspaceId,
   crmStagesOrDefault,
   resolveLeadStage,
@@ -109,6 +113,33 @@ export class LeadService {
 
   list(workspaceId: WorkspaceId): Promise<Lead[]> {
     return this.leads.findByWorkspace(workspaceId);
+  }
+
+  /**
+   * One page of leads. `stage` covers the legacy statuses that resolve to it;
+   * `assignee` is a user id, "me" (the caller) or "none" (unassigned).
+   */
+  async search(workspaceId: WorkspaceId, query: LeadListQuery, actorId: string): Promise<LeadListResult> {
+    const { page, pageSize } = crmPage(query.page, query.limit);
+    const stage = query.stage?.trim();
+    const statuses = stage
+      ? leadStatusesForStage(stage, await workspaceCrmStages(workspaceId, this.settings))
+      : undefined;
+    const assignee = query.assignee?.trim();
+    const assigneeId = !assignee ? undefined : assignee === 'me' ? actorId : assignee === 'none' ? null : assignee;
+    const [{ leads, total }, sources] = await Promise.all([
+      this.leads.search(workspaceId, {
+        q: query.q,
+        statuses,
+        source: query.source,
+        assigneeId,
+        sort: query.sort === 'updated' ? 'updated' : 'created',
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.leads.sources(workspaceId),
+    ]);
+    return { leads, total, page, pageSize, sources };
   }
 
   get(workspaceId: WorkspaceId, id: string): Promise<Lead | null> {

@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import type {
@@ -34,10 +35,23 @@ import { CurrentContext } from '../auth/decorators/current-context.decorator';
 export class CrmLeadsController {
   private readonly leads = new LeadService();
 
+  /** ?q=&stage=&source=&assignee=(id|me|none)&sort=(created|updated)&page=&limit= */
   @Get()
-  async list(@CurrentContext() context: PlatformContext) {
-    const leads = await this.leads.list(context.workspace.id);
-    return { leads };
+  list(@CurrentContext() context: PlatformContext, @Query() query: Record<string, unknown>) {
+    const text = (key: string) => (typeof query[key] === 'string' ? (query[key] as string) : undefined);
+    return this.leads.search(
+      context.workspace.id,
+      {
+        q: text('q'),
+        stage: text('stage'),
+        source: text('source'),
+        assignee: text('assignee'),
+        sort: text('sort') === 'updated' ? 'updated' : 'created',
+        page: Number(text('page')) || undefined,
+        limit: Number(text('limit')) || undefined,
+      },
+      context.user.id,
+    );
   }
 
   /** Leads per stage, for the pipeline and for deleting a stage. */
