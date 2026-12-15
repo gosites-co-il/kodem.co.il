@@ -27,6 +27,8 @@ export interface Lead extends Auditable {
   status: LeadStatus;
   notes?: string;
   contactId?: string;
+  /** User id of the team member responsible for the lead. */
+  assigneeId?: string;
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;

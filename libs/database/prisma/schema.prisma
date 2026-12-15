@@ -73,6 +73,7 @@ model User {
   auditEvents        AuditEvent[]          @relation("AuditActor")
   connectionsCreated WorkspaceConnection[] @relation("ConnectionCreator")
   legalConsents      LegalConsent[]
+  assignedLeads      CrmLead[]             @relation("CrmLeadAssignee")
 }
 
 /// Append-only record of a user accepting a specific legal document version.
@@ -366,11 +367,14 @@ model CrmLead {
   status      String   @default("new")
   notes       String?
   contactId   String?
+  /// The team member responsible for the lead (a member of the workspace).
+  assigneeId  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   workspace     Workspace      @relation(fields: [workspaceId], references: [id])
   contact       CrmContact?    @relation(fields: [contactId], references: [id])
+  assignee      User?          @relation("CrmLeadAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   tasks         CrmTask[]
   boardItems    CrmBoardItem[]
   conversations Conversation[]
@@ -378,6 +382,7 @@ model CrmLead {
   @@index([workspaceId])
   @@index([workspaceId, status])
   @@index([contactId])
+  @@index([workspaceId, assigneeId])
 }
 
 model CrmContact {

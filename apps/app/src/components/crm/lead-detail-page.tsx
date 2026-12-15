@@ -22,16 +22,20 @@ import {
   SelectValue,
 } from '@kodem/design-system/components/ui/select';
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
-import { api, isApiError } from '../../lib/api';
+import { api, isApiError, type MemberListItem } from '../../lib/api';
 import type { Lead, Task } from '../../lib/crm';
 import { CRM_TASK_STATUS_LABELS } from '../../lib/crm';
 import { useCrmStages } from '../../lib/use-crm-stages';
 import { CrmShell } from './crm-shell';
 import { CrmError, CrmLoading, CrmStatusBadge, CrmSubmitButton } from './crm-ui';
 
+/** Select value for "nobody" (Radix Select needs a non-empty value). */
+const NO_ASSIGNEE = '__none';
+
 export function LeadDetailPage({ leadId }: { leadId: string }) {
   const router = useRouter();
   const stages = useCrmStages();
+  const [members, setMembers] = useState<MemberListItem[]>([]);
   const [lead, setLead] = useState<Lead | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,6 +99,34 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
       setLead(res.lead);
     } catch (err) {
       setError(isApiError(err) ? err.message : 'שמירה נכשלה');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listMembers()
+      .then((res) => {
+        if (!cancelled) setMembers(res.members);
+      })
+      .catch(() => {
+        if (!cancelled) setMembers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function changeAssignee(value: string) {
+    if (!lead) return;
+    setBusy(true);
+    try {
+      const res = await api.assignCrmLead(lead.id, value === NO_ASSIGNEE ? null : value);
+      setLead(res.lead);
+    } catch (err) {
+      setError(isApiError(err) ? err.message : 'השיוך נכשל');
     } finally {
       setBusy(false);
     }
@@ -250,6 +282,29 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
                     setLead({ ...lead, notes: e.target.value || undefined })
                   }
                 />
+              </div>
+              <div className="space-y-1.5">
+                <Label>אחראי</Label>
+                <Select
+                  value={lead.assigneeId ?? NO_ASSIGNEE}
+                  onValueChange={(value) => void changeAssignee(value)}
+                  disabled={busy}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_ASSIGNEE}>ללא אחראי</SelectItem>
+                    {lead.assigneeId && !members.some((m) => m.userId === lead.assigneeId) ? (
+                      <SelectItem value={lead.assigneeId}>חבר צוות לשעבר</SelectItem>
+                    ) : null}
+                    {members.map((member) => (
+                      <SelectItem key={member.userId} value={member.userId}>
+                        {member.name || member.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label>שלב</Label>

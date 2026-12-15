@@ -5,6 +5,7 @@ import {
   Lead,
   LeadStatus,
   UpdateLeadInput,
+  UserId,
   WorkspaceId,
   crmStagesOrDefault,
   resolveLeadStage,
@@ -13,8 +14,11 @@ import {
   CrmContactRepository,
   CrmLeadRepository,
   CrmSettingsRepository,
+  MemberRepository,
   PrismaEventStore,
+  UserRepository,
 } from '@kodem/database';
+import { MailRouter } from '@kodem/platform/notifications';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 
 export type { Lead, CrmLead } from '@kodem/contracts';
@@ -29,6 +33,14 @@ export class InvalidLeadStageError extends Error {
   }
 }
 
+/** The assignee is not a member of the workspace. */
+export class InvalidLeadAssigneeError extends Error {
+  constructor() {
+    super('אפשר לשייך ליד רק לחבר צוות בסביבה');
+    this.name = 'InvalidLeadAssigneeError';
+  }
+}
+
 /** The workspace's stages, in order (defaults until it edits them). */
 export async function workspaceCrmStages(
   workspaceId: WorkspaceId,
@@ -37,11 +49,34 @@ export async function workspaceCrmStages(
   return crmStagesOrDefault((await settings.find(workspaceId))?.stages);
 }
 
+type LeadServiceDeps = {
+  leads: CrmLeadRepository;
+  contacts: CrmContactRepository;
+  settings: CrmSettingsRepository;
+  members: Pick<MemberRepository, 'findByUserAndWorkspace'>;
+  users: Pick<UserRepository, 'findById'>;
+  mail: Pick<MailRouter, 'deliver'>;
+  eventBus: Pick<KodemEventBus, 'emit'>;
+};
+
 export class LeadService {
-  private readonly leads = new CrmLeadRepository();
-  private readonly contacts = new CrmContactRepository();
-  private readonly settings = new CrmSettingsRepository();
-  private readonly eventBus = new KodemEventBus(new PrismaEventStore());
+  private readonly leads: CrmLeadRepository;
+  private readonly contacts: CrmContactRepository;
+  private readonly settings: CrmSettingsRepository;
+  private readonly members: LeadServiceDeps['members'];
+  private readonly users: LeadServiceDeps['users'];
+  private readonly mail: LeadServiceDeps['mail'];
+  private readonly eventBus: LeadServiceDeps['eventBus'];
+
+  constructor(deps: Partial<LeadServiceDeps> = {}) {
+    this.leads = deps.leads ?? new CrmLeadRepository();
+    this.contacts = deps.contacts ?? new CrmContactRepository();
+    this.settings = deps.settings ?? new CrmSettingsRepository();
+    this.members = deps.members ?? new MemberRepository();
+    this.users = deps.users ?? new UserRepository();
+    this.mail = deps.mail ?? new MailRouter();
+    this.eventBus = deps.eventBus ?? new KodemEventBus(new PrismaEventStore());
+  }
 
   create(workspaceId: WorkspaceId, input: CreateLeadInput): Promise<Lead> {
     return this.createLead(workspaceId, input);
@@ -173,6 +208,64 @@ export class LeadService {
       workspaceId,
       payload: { leadId: id, name: existing.name },
     });
+  }
+
+  /**
+   * Make a team member responsible for the lead (or clear it with null).
+   * The new assignee gets an email unless they assigned it to themselves.
+   */
+  async assign(
+    workspaceId: WorkspaceId,
+    id: string,
+    assigneeId: string | null,
+    actorId: string,
+  ): Promise<Lead> {
+    const existing = await this.leads.findById(workspaceId, id);
+    if (!existing) {
+      throw new Error('Lead not found');
+    }
+    if (assigneeId && !(await this.members.findByUserAndWorkspace(assigneeId as UserId, workspaceId))) {
+      throw new InvalidLeadAssigneeError();
+    }
+    if ((existing.assigneeId ?? null) === assigneeId) return existing;
+
+    const lead = await this.leads.assign(workspaceId, id, assigneeId);
+    if (!lead) {
+      throw new Error('Lead not found');
+    }
+    await this.eventBus.emit({
+      type: EVENT_TYPES.LEAD_ASSIGNED,
+      workspaceId,
+      payload: {
+        leadId: id,
+        name: lead.name,
+        assigneeId,
+        previousAssigneeId: existing.assigneeId ?? null,
+        by: actorId,
+      },
+    });
+
+    if (assigneeId && assigneeId !== actorId) {
+      try {
+        const [assignee, actor] = await Promise.all([
+          this.users.findById(assigneeId as UserId),
+          this.users.findById(actorId as UserId),
+        ]);
+        if (assignee?.email) {
+          await this.mail.deliver({
+            type: 'system.notification',
+            to: assignee.email,
+            subject: `ליד שויך אליך: ${lead.name}`,
+            workspaceId,
+            userId: assigneeId,
+            data: { leadId: id, name: lead.name, phone: lead.phone ?? '', assignedBy: actor?.name ?? '' },
+          });
+        }
+      } catch (err) {
+        console.error('[crm] assignment email failed', err);
+      }
+    }
+    return lead;
   }
 
   /** How many leads are in each stage (legacy statuses counted in their stage). */

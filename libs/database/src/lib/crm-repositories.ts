@@ -30,6 +30,7 @@ type LeadRow = {
   status: string;
   notes: string | null;
   contactId: string | null;
+  assigneeId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -73,6 +74,7 @@ function mapLead(row: LeadRow): Lead {
     status: row.status as LeadStatus,
     notes: row.notes ?? undefined,
     contactId: row.contactId ?? undefined,
+    assigneeId: row.assigneeId ?? undefined,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -216,6 +218,16 @@ export class CrmLeadRepository {
 
   async countByWorkspace(workspaceId: WorkspaceId): Promise<number> {
     return this.db.crmLead.count({ where: { workspaceId } });
+  }
+
+  /** Set or clear the lead's assignee. Null when the lead is not in this workspace. */
+  async assign(workspaceId: WorkspaceId, id: string, assigneeId: string | null): Promise<Lead | null> {
+    const result = await this.db.crmLead.updateMany({
+      where: { id, workspaceId },
+      data: { assigneeId },
+    });
+    if (result.count === 0) return null;
+    return this.findById(workspaceId, id);
   }
 
   /** Lead counts per stored status value. */

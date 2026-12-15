@@ -18,7 +18,11 @@ import type {
   PlatformContext,
   UpdateLeadInput,
 } from '@kodem/contracts';
-import { InvalidLeadStageError, LeadService } from '@kodem/modules/crm';
+import {
+  InvalidLeadAssigneeError,
+  InvalidLeadStageError,
+  LeadService,
+} from '@kodem/modules/crm';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ModuleGuard } from '../auth/guards/module.guard';
 import { RequireModule } from '../auth/decorators/require-module.decorator';
@@ -115,6 +119,37 @@ export class CrmLeadsController {
       throw new BadRequestException(
         error instanceof Error ? error.message : 'Failed to update status',
       );
+    }
+  }
+
+  /** Make a team member responsible for the lead; `assigneeId: null` clears it. */
+  @Patch(':id/assignee')
+  async assign(
+    @CurrentContext() context: PlatformContext,
+    @Param('id') id: string,
+    @Body() body: { assigneeId?: unknown },
+  ) {
+    const raw = body?.assigneeId;
+    const assigneeId: string | null = raw === null ? null : typeof raw === 'string' ? raw.trim() : '';
+    if (assigneeId === '') {
+      throw new BadRequestException('אחראי לא תקין');
+    }
+    try {
+      const lead = await this.leads.assign(
+        context.workspace.id,
+        id,
+        assigneeId,
+        context.user.id,
+      );
+      return { lead };
+    } catch (error) {
+      if (error instanceof InvalidLeadAssigneeError) {
+        throw new BadRequestException(error.message);
+      }
+      if (error instanceof Error && error.message === 'Lead not found') {
+        throw new NotFoundException(error.message);
+      }
+      throw error;
     }
   }
 

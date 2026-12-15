@@ -763,6 +763,13 @@ export const api = {
     });
   },
 
+  assignCrmLead(id: string, assigneeId: string | null) {
+    return request<{ lead: Lead }>(`/crm/leads/${id}/assignee`, {
+      method: 'PATCH',
+      body: JSON.stringify({ assigneeId }),
+    });
+  },
+
   changeCrmLeadStatus(id: string, status: LeadStatus) {
     return request<{ lead: Lead }>(`/crm/leads/${id}/status`, {
       method: 'PATCH',
