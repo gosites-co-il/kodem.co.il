@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Columns3, FileUp, Plus, Rows3 } from 'lucide-react';
+import { Columns3, FileUp, Link2, Plus, Rows3 } from 'lucide-react';
 import { CRM_LIST_MAX_PAGE_SIZE } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@kodem/design-system/components/ui/toggle-group';
@@ -12,6 +12,7 @@ import { useCrmStages } from '../../lib/use-crm-stages';
 import { CrmShell } from './crm-shell';
 import { CrmEmpty, CrmError, CrmLoading } from './crm-ui';
 import { DeleteLeadDialog } from './leads/delete-lead-dialog';
+import { LeadFormSheet } from './leads/lead-form-sheet';
 import { LeadSheet } from './leads/lead-sheet';
 import { EMPTY_LEAD_FILTERS, hasLeadFilters, LeadsFilters, type LeadFilters } from './leads/leads-filters';
 import { LeadsPipeline } from './leads/leads-pipeline';
@@ -37,6 +38,7 @@ export function LeadsPage() {
   const [editing, setEditing] = useState<Lead | null>(null);
   const [toDelete, setToDelete] = useState<Lead | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   /** Ignores responses from searches that were replaced by newer ones. */
   const requestId = useRef(0);
 
@@ -151,6 +153,10 @@ export function LeadsPage() {
       description="כל הפניות מכל הערוצים, לפי השלבים של העסק"
       actions={
         <>
+          <Button variant="outline" onClick={() => setFormOpen(true)}>
+            <Link2 className="size-4" />
+            טופס לידים
+          </Button>
           <Button asChild variant="outline">
             <Link href="/crm/import?kind=leads">
               <FileUp className="size-4" />
@@ -256,6 +262,7 @@ export function LeadsPage() {
         onOpenChange={setSheetOpen}
         onSaved={onSaved}
       />
+      <LeadFormSheet open={formOpen} onOpenChange={setFormOpen} />
       <DeleteLeadDialog
         lead={toDelete}
         deleting={deleting}

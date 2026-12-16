@@ -273,6 +273,11 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
                     setLead({ ...lead, source: e.target.value || undefined })
                   }
                 />
+                {lead.utmSource || lead.utmCampaign ? (
+                  <p className="text-xs text-muted-foreground">
+                    שותף דרך: {[lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean).join(' · ')}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label>הערות</Label>
