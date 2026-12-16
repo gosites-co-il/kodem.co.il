@@ -78,6 +78,8 @@ import type {
   AdminWorkspaceListItem,
   ContactListQuery,
   ContactListResult,
+  CrmImportRequest,
+  CrmImportResult,
   LeadListQuery,
   LeadListResult,
 } from '@kodem/contracts';
@@ -748,6 +750,13 @@ export const api = {
     return request<CrmSettings>('/crm/settings', {
       method: 'PUT',
       body: JSON.stringify(moveLeads ? { ...body, moveLeads } : body),
+    });
+  },
+
+  importCrmRows(body: CrmImportRequest) {
+    return request<CrmImportResult>('/crm/import', {
+      method: 'POST',
+      body: JSON.stringify(body),
     });
   },
 

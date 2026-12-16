@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { FileUp } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -102,7 +104,18 @@ export function ContactsPage() {
   }
 
   return (
-    <CrmShell title="אנשי קשר" description="אנשים שהעסק מכיר ועובד איתם">
+    <CrmShell
+      title="אנשי קשר"
+      description="אנשים שהעסק מכיר ועובד איתם"
+      actions={
+        <Button asChild variant="outline">
+          <Link href="/crm/import?kind=contacts">
+            <FileUp className="size-4" />
+            ייבוא מקובץ
+          </Link>
+        </Button>
+      }
+    >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_1fr]">
         <Card>
           <CardHeader className="pb-3">

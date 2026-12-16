@@ -1,6 +1,9 @@
 import {
   Contact,
   ContactFieldValue,
+  CrmImportExisting,
+  CrmImportKind,
+  CrmImportPlan,
   CreateContactInput,
   CreateLeadInput,
   CreateTaskInput,
@@ -576,5 +579,68 @@ export class CrmSettingsRepository {
         "updatedAt" = NOW()
     `;
     return settings;
+  }
+}
+
+/** Bulk writes for the CSV import; every query is scoped to the workspace. */
+export class CrmImportRepository {
+  private readonly db = getPrismaClient();
+
+  /** Phone, email and notes of every lead or contact, for matching. */
+  async existing(kind: CrmImportKind, workspaceId: WorkspaceId): Promise<CrmImportExisting[]> {
+    const select = { id: true, phone: true, email: true, notes: true } as const;
+    return kind === 'leads'
+      ? this.db.crmLead.findMany({ where: { workspaceId }, select })
+      : this.db.crmContact.findMany({ where: { workspaceId }, select });
+  }
+
+  /** Create the new records and fill in the existing ones, in one transaction. */
+  async apply(
+    kind: CrmImportKind,
+    workspaceId: WorkspaceId,
+    plan: Pick<CrmImportPlan, 'creates' | 'updates'>,
+    leadStatus: string,
+  ): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      if (plan.creates.length) {
+        if (kind === 'leads') {
+          await tx.crmLead.createMany({
+            data: plan.creates.map((row) => ({
+              id: createId('lead'),
+              workspaceId,
+              name: row.name,
+              phone: row.phone ?? null,
+              email: row.email ?? null,
+              notes: row.notes ?? null,
+              source: row.source ?? 'import',
+              status: leadStatus,
+            })),
+          });
+        } else {
+          await tx.crmContact.createMany({
+            data: plan.creates.map((row) => ({
+              id: createId('ctc'),
+              workspaceId,
+              name: row.name,
+              phone: row.phone ?? null,
+              email: row.email ?? null,
+              notes: row.notes ?? null,
+            })),
+          });
+        }
+      }
+      for (const update of plan.updates) {
+        const data = {
+          ...(update.phone ? { phone: update.phone } : {}),
+          ...(update.email ? { email: update.email } : {}),
+          ...(update.notes ? { notes: update.notes } : {}),
+        };
+        if (kind === 'leads') {
+          await tx.crmLead.updateMany({ where: { id: update.id, workspaceId }, data });
+        } else {
+          await tx.crmContact.updateMany({ where: { id: update.id, workspaceId }, data });
+        }
+      }
+    }, { timeout: 60_000 });
   }
 }

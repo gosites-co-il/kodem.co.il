@@ -10,6 +10,7 @@ export const EVENT_TYPES = {
   LEAD_DELETED: 'lead.deleted',
   CONTACT_UPDATED: 'contact.updated',
   CONTACT_DELETED: 'contact.deleted',
+  CRM_IMPORTED: 'crm.imported',
   TASK_COMPLETED: 'task.completed',
   INSIGHT_GENERATED: 'insight.generated',
   RECOMMENDATION_GENERATED: 'recommendation.generated',

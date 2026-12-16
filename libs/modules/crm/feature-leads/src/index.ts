@@ -28,6 +28,7 @@ import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 export type { Lead, CrmLead } from '@kodem/contracts';
 export type { LeadStatus } from '@kodem/contracts';
 export * from './crm-settings.service';
+export * from './crm-import.service';
 
 /** The stage is not one of the workspace's CRM stages. */
 export class InvalidLeadStageError extends Error {

@@ -6,6 +6,7 @@ import { CrmTasksController } from './tasks.controller';
 import { CrmOverviewController } from './overview.controller';
 import { CrmBoardsController } from './boards.controller';
 import { CrmSettingsController } from './settings.controller';
+import { CrmImportController } from './import.controller';
 
 @Module({
   imports: [AuthModule],
@@ -16,6 +17,7 @@ import { CrmSettingsController } from './settings.controller';
     CrmContactsController,
     CrmTasksController,
     CrmSettingsController,
+    CrmImportController,
   ],
 })
 export class CrmModule {}

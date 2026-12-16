@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Columns3, Plus, Rows3 } from 'lucide-react';
+import Link from 'next/link';
+import { Columns3, FileUp, Plus, Rows3 } from 'lucide-react';
 import { CRM_LIST_MAX_PAGE_SIZE } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@kodem/design-system/components/ui/toggle-group';
@@ -149,15 +150,23 @@ export function LeadsPage() {
       title="לידים"
       description="כל הפניות מכל הערוצים, לפי השלבים של העסק"
       actions={
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setSheetOpen(true);
-          }}
-        >
-          <Plus className="size-4" />
-          ליד חדש
-        </Button>
+        <>
+          <Button asChild variant="outline">
+            <Link href="/crm/import?kind=leads">
+              <FileUp className="size-4" />
+              ייבוא מקובץ
+            </Link>
+          </Button>
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setSheetOpen(true);
+            }}
+          >
+            <Plus className="size-4" />
+            ליד חדש
+          </Button>
+        </>
       }
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">

@@ -10,6 +10,7 @@ export type EventType =
   | 'lead.deleted'
   | 'contact.updated'
   | 'contact.deleted'
+  | 'crm.imported'
   | 'task.completed'
   | 'insight.generated'
   | 'recommendation.generated'
