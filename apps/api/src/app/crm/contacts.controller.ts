@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -17,7 +18,7 @@ import type {
   PlatformContext,
   UpdateContactInput,
 } from '@kodem/contracts';
-import { ContactService } from '@kodem/modules/crm';
+import { ContactHasConversationsError, ContactService } from '@kodem/modules/crm';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ModuleGuard } from '../auth/guards/module.guard';
 import { RequireModule } from '../auth/decorators/require-module.decorator';
@@ -29,12 +30,13 @@ import { CurrentContext } from '../auth/decorators/current-context.decorator';
 export class CrmContactsController {
   private readonly contacts = new ContactService();
 
-  /** ?q=&page=&limit= */
+  /** ?q=&group=&page=&limit= */
   @Get()
   list(@CurrentContext() context: PlatformContext, @Query() query: Record<string, unknown>) {
     const text = (key: string) => (typeof query[key] === 'string' ? (query[key] as string) : undefined);
     return this.contacts.search(context.workspace.id, {
       q: text('q'),
+      group: text('group'),
       page: Number(text('page')) || undefined,
       limit: Number(text('limit')) || undefined,
     });
@@ -97,6 +99,13 @@ export class CrmContactsController {
     try {
       await this.contacts.delete(context.workspace.id, id);
     } catch (error) {
+      if (error instanceof ContactHasConversationsError) {
+        throw new ConflictException({
+          message: error.message,
+          code: 'contact_has_conversations',
+          conversations: error.conversations,
+        });
+      }
       if (error instanceof Error && error.message === 'Contact not found') {
         throw new NotFoundException(error.message);
       }

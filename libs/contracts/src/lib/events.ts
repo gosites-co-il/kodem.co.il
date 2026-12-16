@@ -8,6 +8,8 @@ export type EventType =
   | 'lead.stage_changed'
   | 'lead.assigned'
   | 'lead.deleted'
+  | 'contact.updated'
+  | 'contact.deleted'
   | 'task.completed'
   | 'insight.generated'
   | 'recommendation.generated'

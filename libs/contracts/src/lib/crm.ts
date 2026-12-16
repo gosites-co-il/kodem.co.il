@@ -42,7 +42,13 @@ export interface Contact extends Auditable {
   phone?: string;
   notes?: string;
   companyId?: string;
+  /** Ids of the workspace's contact groups. */
+  groupIds: string[];
+  /** Custom field values by field id. */
+  customFields: Record<string, ContactFieldValue>;
 }
+
+export type ContactFieldValue = string | number;
 
 export interface Customer extends Auditable {
   id: string;
@@ -118,6 +124,10 @@ export interface UpdateContactInput {
   email?: string;
   phone?: string;
   notes?: string;
+  /** Replaces the contact's groups. */
+  groupIds?: string[];
+  /** Sets the given fields; null or '' clears one. Fields not given are kept. */
+  customFields?: Record<string, ContactFieldValue | null>;
 }
 
 export interface CreateTaskInput {
@@ -238,6 +248,8 @@ export interface LeadListResult {
 
 export interface ContactListQuery {
   q?: string;
+  /** Only contacts in this group. */
+  group?: string;
   page?: number;
   limit?: number;
 }
@@ -270,4 +282,60 @@ export function groupLeadsByStage<T extends { status: string }>(
     groups.get(resolveLeadStage(lead.status, ordered).id)?.push(lead);
   }
   return groups;
+}
+
+export const CONTACT_FIELD_MAX_LENGTH = 500;
+
+export type ContactExtrasResult =
+  | { ok: true; groupIds: string[]; customFields: Record<string, ContactFieldValue> }
+  | { ok: false; message: string };
+
+/**
+ * Validate a contact's groups and custom field values against the
+ * workspace's settings. Only active fields the owner sees can be set here;
+ * values of other fields (AI-only, removed) are kept as they are.
+ */
+export function applyContactExtras(
+  current: Pick<Contact, 'groupIds' | 'customFields'>,
+  input: Pick<UpdateContactInput, 'groupIds' | 'customFields'>,
+  settings: Pick<CrmSettings, 'groups' | 'fields'>,
+): ContactExtrasResult {
+  let groupIds = current.groupIds;
+  if (input.groupIds !== undefined) {
+    if (!Array.isArray(input.groupIds)) return { ok: false, message: 'קבוצות לא תקינות' };
+    const known = new Set(settings.groups.map((g) => g.id));
+    const next = [...new Set(input.groupIds)];
+    if (next.some((id) => typeof id !== 'string' || !known.has(id))) {
+      return { ok: false, message: 'אחת הקבוצות לא קיימת. רעננו את הדף ונסו שוב.' };
+    }
+    groupIds = next;
+  }
+
+  const customFields = { ...current.customFields };
+  if (input.customFields !== undefined) {
+    if (!input.customFields || typeof input.customFields !== 'object' || Array.isArray(input.customFields)) {
+      return { ok: false, message: 'שדות לא תקינים' };
+    }
+    for (const [id, raw] of Object.entries(input.customFields)) {
+      const field = settings.fields.find((f) => f.id === id && f.active && !f.aiOnly);
+      if (!field) return { ok: false, message: 'אחד השדות לא קיים. רעננו את הדף ונסו שוב.' };
+      if (raw === null || raw === '') {
+        delete customFields[id];
+        continue;
+      }
+      if (field.type === 'number') {
+        const value = typeof raw === 'number' ? raw : Number(String(raw).trim());
+        if (!Number.isFinite(value)) return { ok: false, message: `בשדה "${field.name}" צריך להיות מספר` };
+        customFields[id] = value;
+      } else {
+        const value = String(raw).trim();
+        if (value.length > CONTACT_FIELD_MAX_LENGTH) {
+          return { ok: false, message: `השדה "${field.name}" ארוך מדי` };
+        }
+        if (value) customFields[id] = value;
+        else delete customFields[id];
+      }
+    }
+  }
+  return { ok: true, groupIds, customFields };
 }

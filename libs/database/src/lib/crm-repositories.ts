@@ -1,5 +1,6 @@
 import {
   Contact,
+  ContactFieldValue,
   CreateContactInput,
   CreateLeadInput,
   CreateTaskInput,
@@ -89,6 +90,8 @@ type ContactRow = {
   email: string | null;
   phone: string | null;
   notes: string | null;
+  groupIds: string[];
+  customFields: unknown;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -135,9 +138,21 @@ function mapContact(row: ContactRow): Contact {
     email: row.email ?? undefined,
     phone: row.phone ?? undefined,
     notes: row.notes ?? undefined,
+    groupIds: row.groupIds ?? [],
+    customFields: contactFieldValues(row.customFields),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+/** Stored JSON to field values, dropping anything that is not a string or number. */
+function contactFieldValues(value: unknown): Record<string, ContactFieldValue> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, ContactFieldValue> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) out[key] = v;
+  }
+  return out;
 }
 
 function mapTask(row: TaskRow): Task {
@@ -353,10 +368,12 @@ export class CrmContactRepository {
 
   async search(
     workspaceId: WorkspaceId,
-    search: { q?: string; skip: number; take: number },
+    search: { q?: string; groupId?: string; skip: number; take: number },
   ): Promise<{ contacts: Contact[]; total: number }> {
     const text = crmTextFilter(search.q) as Prisma.CrmContactWhereInput[];
-    const where: Prisma.CrmContactWhereInput = text.length ? { workspaceId, OR: text } : { workspaceId };
+    const where: Prisma.CrmContactWhereInput = { workspaceId };
+    if (text.length) where.OR = text;
+    if (search.groupId?.trim()) where.groupIds = { has: search.groupId.trim() };
     const [rows, total] = await this.db.$transaction([
       this.db.crmContact.findMany({ where, orderBy: { createdAt: 'desc' }, skip: search.skip, take: search.take }),
       this.db.crmContact.count({ where }),
@@ -395,9 +412,16 @@ export class CrmContactRepository {
         ...(input.notes !== undefined
           ? { notes: optionalString(input.notes) }
           : {}),
+        ...(input.groupIds !== undefined ? { groupIds: input.groupIds } : {}),
+        ...(input.customFields !== undefined ? { customFields: input.customFields } : {}),
       },
     });
     return mapContact(row);
+  }
+
+  /** Conversations block deleting a contact (their history needs it). */
+  conversationCount(workspaceId: WorkspaceId, id: string): Promise<number> {
+    return this.db.conversation.count({ where: { workspaceId, contactId: id } });
   }
 
   async delete(workspaceId: WorkspaceId, id: string): Promise<boolean> {

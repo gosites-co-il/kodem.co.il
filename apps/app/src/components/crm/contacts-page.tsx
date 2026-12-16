@@ -20,11 +20,21 @@ import {
   CrmLoading,
   CrmSubmitButton,
 } from './crm-ui';
+import type { CrmContactGroup } from '@kodem/contracts';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@kodem/design-system/components/ui/select';
 
 export function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [group, setGroup] = useState('all');
+  const [groups, setGroups] = useState<CrmContactGroup[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -40,7 +50,11 @@ export function ContactsPage() {
     if (more) setLoadingMore(true);
     else setLoading(true);
     try {
-      const res = await api.listCrmContacts({ q: query.trim() || undefined, page: nextPage });
+      const res = await api.listCrmContacts({
+        q: query.trim() || undefined,
+        group: group !== 'all' ? group : undefined,
+        page: nextPage,
+      });
       setContacts((current) => (more ? [...current, ...res.contacts] : res.contacts));
       setPage(nextPage);
       setTotal(res.total);
@@ -56,8 +70,15 @@ export function ContactsPage() {
   useEffect(() => {
     const timer = setTimeout(() => void load(), query ? 300 : 0);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload on search only
-  }, [query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload on search and group only
+  }, [query, group]);
+
+  useEffect(() => {
+    api
+      .getCrmSettings()
+      .then((settings) => setGroups(settings.groups))
+      .catch(() => setGroups([]));
+  }, []);
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -131,20 +152,37 @@ export function ContactsPage() {
               כל אנשי הקשר
               {total > 0 ? <span className="ms-2 text-sm font-normal text-muted-foreground">({total})</span> : null}
             </CardTitle>
-            <Input
-              type="search"
-              placeholder="חיפוש לפי שם, טלפון או אימייל"
-              aria-label="חיפוש"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                type="search"
+                placeholder="חיפוש לפי שם, טלפון או אימייל"
+                aria-label="חיפוש"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {groups.length > 0 ? (
+                <Select value={group} onValueChange={setGroup}>
+                  <SelectTrigger className="sm:w-44" aria-label="קבוצה">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">כל הקבוצות</SelectItem>
+                    {groups.map((g) => (
+                      <SelectItem key={g.id} value={g.id}>
+                        {g.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+            </div>
           </CardHeader>
           <CardContent className="space-y-2">
             {loading ? (
               <CrmLoading label="טוען אנשי קשר..." />
             ) : error ? (
               <CrmError message={error} onRetry={() => void load()} />
-            ) : contacts.length === 0 && query.trim() ? (
+            ) : contacts.length === 0 && (query.trim() || group !== 'all') ? (
               <CrmEmpty title="לא נמצאו תוצאות" description="נסו חיפוש אחר." />
             ) : contacts.length === 0 ? (
               <CrmEmpty
@@ -158,6 +196,7 @@ export function ContactsPage() {
                   href={`/crm/contacts/${contact.id}`}
                   title={contact.name}
                   subtitle={contact.email || contact.phone || undefined}
+                  meta={<ContactGroupDots ids={contact.groupIds ?? []} groups={groups} />}
                 />
               ))
             )}
@@ -176,5 +215,24 @@ export function ContactsPage() {
         </Card>
       </div>
     </CrmShell>
+  );
+}
+
+function ContactGroupDots({ ids, groups }: { ids: string[]; groups: CrmContactGroup[] }) {
+  const items = groups.filter((g) => ids.includes(g.id));
+  if (items.length === 0) return null;
+  return (
+    <span className="flex flex-wrap justify-end gap-1">
+      {items.slice(0, 3).map((g) => (
+        <span
+          key={g.id}
+          className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs"
+        >
+          <span className="size-1.5 rounded-full" style={{ backgroundColor: g.color }} aria-hidden />
+          {g.name}
+        </span>
+      ))}
+      {items.length > 3 ? <span className="text-xs text-muted-foreground">+{items.length - 3}</span> : null}
+    </span>
   );
 }

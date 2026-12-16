@@ -392,6 +392,10 @@ model CrmContact {
   email       String?
   phone       String?
   notes       String?
+  /// Ids of the workspace's contact groups (CrmSettings.groups).
+  groupIds     String[] @default([])
+  /// Custom field values by field id (CrmSettings.fields).
+  customFields Json     @default("{}")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

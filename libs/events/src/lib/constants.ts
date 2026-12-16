@@ -8,6 +8,8 @@ export const EVENT_TYPES = {
   LEAD_STAGE_CHANGED: 'lead.stage_changed',
   LEAD_ASSIGNED: 'lead.assigned',
   LEAD_DELETED: 'lead.deleted',
+  CONTACT_UPDATED: 'contact.updated',
+  CONTACT_DELETED: 'contact.deleted',
   TASK_COMPLETED: 'task.completed',
   INSIGHT_GENERATED: 'insight.generated',
   RECOMMENDATION_GENERATED: 'recommendation.generated',

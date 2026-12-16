@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Card,
@@ -13,7 +14,18 @@ import { Input } from '@kodem/design-system/components/ui/input';
 import { Label } from '@kodem/design-system/components/ui/label';
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
 import { api, isApiError } from '../../lib/api';
-import type { ConversationSummary } from '@kodem/contracts';
+import type { ConversationSummary, CrmSettings } from '@kodem/contracts';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@kodem/design-system/components/ui/alert-dialog';
+import { ContactExtras, visibleFieldPatch } from './contact-extras';
 import type { Contact, Task } from '../../lib/crm';
 import { CRM_TASK_STATUS_LABELS } from '../../lib/crm';
 import {
@@ -31,6 +43,32 @@ export function ContactDetailPage({ contactId }: { contactId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
+  const router = useRouter();
+  const [settings, setSettings] = useState<CrmSettings | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    api
+      .getCrmSettings()
+      .then(setSettings)
+      .catch(() => setSettings(null));
+  }, []);
+
+  async function removeContact() {
+    if (!contact) return;
+    setDeleting(true);
+    try {
+      await api.deleteCrmContact(contact.id);
+      router.push('/crm/contacts');
+    } catch (err) {
+      setConfirmDelete(false);
+      setError(isApiError(err) ? err.message : 'מחיקת איש הקשר נכשלה');
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   async function load() {
     try {
@@ -81,14 +119,19 @@ export function ContactDetailPage({ contactId }: { contactId: string }) {
     event.preventDefault();
     if (!contact) return;
     setBusy(true);
+    setSaved(false);
     try {
       const res = await api.updateCrmContact(contact.id, {
         name: contact.name,
-        email: contact.email,
-        phone: contact.phone,
-        notes: contact.notes,
+        email: contact.email ?? '',
+        phone: contact.phone ?? '',
+        notes: contact.notes ?? '',
+        groupIds: contact.groupIds,
+        customFields: visibleFieldPatch(settings, contact.customFields),
       });
       setContact(res.contact);
+      setError(null);
+      setSaved(true);
     } catch (err) {
       setError(isApiError(err) ? err.message : 'שמירה נכשלה');
     } finally {
@@ -206,7 +249,38 @@ export function ContactDetailPage({ contactId }: { contactId: string }) {
                   }
                 />
               </div>
-              <CrmSubmitButton saving={busy} idleLabel="שמור שינויים" />
+              <ContactExtras
+                settings={settings}
+                groupIds={contact.groupIds ?? []}
+                fieldValues={contact.customFields ?? {}}
+                onGroupsChange={(groupIds) => setContact({ ...contact, groupIds })}
+                onFieldChange={(fieldId, value) =>
+                  setContact({ ...contact, customFields: { ...contact.customFields, [fieldId]: value } })
+                }
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <CrmSubmitButton saving={busy} idleLabel="שמור שינויים" />
+                {saved ? (
+                  <span className="text-sm text-muted-foreground" role="status">
+                    נשמר
+                  </span>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="ms-auto text-destructive hover:text-destructive"
+                  disabled={busy || conversations.length > 0}
+                  title={conversations.length > 0 ? 'אי אפשר למחוק איש קשר שיש לו שיחות' : undefined}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  מחיקת איש קשר
+                </Button>
+              </div>
+              {conversations.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  לאיש הקשר יש שיחות, ולכן אי אפשר למחוק אותו. היסטוריית השיחות נשמרת.
+                </p>
+              ) : null}
             </form>
           </CardContent>
         </Card>
@@ -295,6 +369,29 @@ export function ContactDetailPage({ contactId }: { contactId: string }) {
           )}
         </CardContent>
       </Card>
+      <AlertDialog open={confirmDelete} onOpenChange={(open) => (!open ? setConfirmDelete(false) : undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader className="text-start">
+            <AlertDialogTitle>למחוק את {contact.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              איש הקשר יימחק לצמיתות ואי אפשר לשחזר אותו. לידים ומשימות שלו יישארו, בלי קישור אליו.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel disabled={deleting}>ביטול</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleting}
+              onClick={(event) => {
+                event.preventDefault();
+                void removeContact();
+              }}
+            >
+              {deleting ? 'מוחק...' : 'מחק איש קשר'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </CrmShell>
   );
 }
