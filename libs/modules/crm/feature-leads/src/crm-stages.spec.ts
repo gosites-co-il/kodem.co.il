@@ -1,6 +1,7 @@
 import {
   DEFAULT_CRM_STAGES,
   crmStagesOrDefault,
+  groupLeadsByStage,
   leadStatusesForStage,
   resolveLeadStage,
   type CrmSettings,
@@ -98,5 +99,19 @@ describe('CrmSettingsService.save', () => {
     await t.service.save(ws, without('stage_irrelevant'));
     expect(t.moves).toEqual([]);
     expect(t.saved()).not.toBeNull();
+  });
+});
+
+describe('groupLeadsByStage', () => {
+  it('puts every lead in its resolved stage, keeping empty stages', () => {
+    const groups = groupLeadsByStage(
+      [{ status: 'new' }, { status: 'contacted' }, { status: 'stage_customer' }, { status: 'gone' }],
+      crmStagesOrDefault(null),
+    );
+    expect([...groups.keys()]).toEqual(['stage_new', 'stage_progress', 'stage_customer', 'stage_irrelevant']);
+    expect(groups.get('stage_new')).toHaveLength(2);
+    expect(groups.get('stage_progress')).toHaveLength(1);
+    expect(groups.get('stage_customer')).toHaveLength(1);
+    expect(groups.get('stage_irrelevant')).toEqual([]);
   });
 });

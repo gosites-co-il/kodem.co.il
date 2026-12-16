@@ -258,3 +258,16 @@ export function crmPage(page: unknown, limit: unknown): { page: number; pageSize
     pageSize: Number.isFinite(l) && l >= 1 ? Math.min(l, CRM_LIST_MAX_PAGE_SIZE) : CRM_LIST_PAGE_SIZE,
   };
 }
+
+/** Leads per stage id, in stage order; every stage present, legacy statuses resolved. */
+export function groupLeadsByStage<T extends { status: string }>(
+  leads: readonly T[],
+  stages: readonly CrmStage[],
+): Map<string, T[]> {
+  const ordered = crmStagesOrDefault(stages);
+  const groups = new Map<string, T[]>(ordered.map((stage) => [stage.id, []]));
+  for (const lead of leads) {
+    groups.get(resolveLeadStage(lead.status, ordered).id)?.push(lead);
+  }
+  return groups;
+}

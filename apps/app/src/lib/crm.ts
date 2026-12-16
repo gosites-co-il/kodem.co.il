@@ -60,3 +60,24 @@ export type {
   UpdateLeadInput,
   UpdateTaskInput,
 };
+
+const LEAD_SOURCE_LABELS: Record<string, string> = {
+  whatsapp: 'וואטסאפ',
+  instagram: 'אינסטגרם',
+  facebook_messenger: 'מסנג׳ר',
+  telegram: 'טלגרם',
+  email: 'אימייל',
+  web_chat: 'צ׳אט באתר',
+  sms: 'SMS',
+  phone: 'טלפון',
+  form: 'טופס לידים',
+  public_form: 'טופס לידים',
+  manual: 'ידני',
+  import: 'ייבוא',
+};
+
+/** Hebrew label for a lead source; unknown sources are shown as typed. */
+export function leadSourceLabel(source: string | undefined | null): string {
+  if (!source) return '—';
+  return LEAD_SOURCE_LABELS[source] ?? source;
+}

@@ -14,7 +14,11 @@ function setup() {
     sources: async () => ['form', 'whatsapp'],
   } as unknown as CrmLeadRepository;
   const settings = { find: async (): Promise<CrmSettings | null> => null } as unknown as CrmSettingsRepository;
-  return { service: new LeadService({ leads, settings }), calls };
+  const unused = {} as never;
+  return {
+    service: new LeadService({ leads, settings, contacts: unused, members: unused, users: unused, mail: unused, eventBus: unused }),
+    calls,
+  };
 }
 
 describe('crmPage', () => {
