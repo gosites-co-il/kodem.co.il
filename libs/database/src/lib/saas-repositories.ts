@@ -507,6 +507,28 @@ export class UsageEventRepository {
     });
     return result._sum.quantity ?? 0;
   }
+
+  async hasLimitNotice(workspaceId: WorkspaceId, metric: UsageMetric, since: Date): Promise<boolean> {
+    const row = await this.db.usageEvent.findFirst({
+      where: {
+        workspaceId,
+        metric,
+        quantity: 0,
+        createdAt: { gte: since },
+        metadata: { contains: '"limitReached":true' },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
+  async ownerEmail(workspaceId: WorkspaceId): Promise<string | undefined> {
+    const workspace = await this.db.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { owner: { select: { email: true } } },
+    });
+    return workspace?.owner.email?.trim() || undefined;
+  }
 }
 
 export class FeatureFlagOverrideRepository {

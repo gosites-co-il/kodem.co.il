@@ -25,6 +25,18 @@ export interface SubscriptionRepository {
   ): Promise<Subscription>;
 }
 
+/** A workspace used all of a metric its plan allows for this period. */
+export class UsageLimitExceededError extends Error {
+  constructor(
+    readonly metric: UsageMetric,
+    readonly limit: number,
+    readonly usage: number,
+  ) {
+    super(`Usage limit exceeded for ${metric}: ${usage}/${limit}`);
+    this.name = 'UsageLimitExceededError';
+  }
+}
+
 export class EntitlementsService {
   private readonly subscriptionRepo: SubscriptionRepository;
 
@@ -69,9 +81,7 @@ export class EntitlementsService {
     const limit = await this.getLimit(workspaceId, metric);
     if (limit === null) return;
     if (currentUsage >= limit) {
-      throw new Error(
-        `Usage limit exceeded for ${metric}: ${currentUsage}/${limit}`,
-      );
+      throw new UsageLimitExceededError(metric, limit, currentUsage);
     }
   }
 }
