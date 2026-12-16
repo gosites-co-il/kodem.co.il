@@ -184,6 +184,34 @@ model Subscription {
   @@index([planId, status])
 }
 
+/// The price list: one row per plan, shared by the API, the app and the
+/// marketing site. Global (not per workspace). Prices are in agorot.
+/// Plans are never deleted (subscriptions may point at them); hide or
+/// deactivate instead.
+model PricingPlan {
+  id           String   @id
+  name         String
+  tagline      String   @default("")
+  badge        String?
+  ctaLabel     String?
+  priceMonthly Int      @default(0)
+  setupFee     Int      @default(0)
+  currency     String   @default("ILS")
+  vatIncluded  Boolean  @default(false)
+  features     Json     @default("[]")
+  modules      String[] @default([])
+  limits       Json     @default("{}")
+  public       Boolean  @default(false)
+  selfServe    Boolean  @default(false)
+  active       Boolean  @default(true)
+  position     Int      @default(0)
+  paypalPlanId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([active, public, position])
+}
+
 model WorkspaceModule {
   id          String    @id
   workspaceId String
