@@ -6,6 +6,7 @@ import { EntryModule } from './entry/entry.module';
 import { BillingModule } from './billing/billing.module';
 import { CatalogController } from './catalog/catalog.controller';
 import { PlatformConfigController } from './platform/platform-config.controller';
+import { PublicPricingController } from './pricing/public-pricing.controller';
 import { FeatureFlagsController } from './feature-flags/feature-flags.controller';
 import { CrmModule } from './crm/crm.module';
 import { ConversationsModule } from './conversations/conversations.module';
@@ -30,6 +31,7 @@ import { AdminModule } from './admin/admin.module';
     HealthController,
     CatalogController,
     PlatformConfigController,
+    PublicPricingController,
     FeatureFlagsController,
     LegalController,
   ],
