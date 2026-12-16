@@ -1,10 +1,11 @@
 import type {
   BillingSnapshot,
-  PlanDefinition,
   PlanId,
+  PublicPricingPlan,
   UpgradeIntentResult,
   WorkspaceId,
 } from '@kodem/contracts';
+import { publicPricingPlans } from '@kodem/contracts';
 import {
   EntitlementsService,
   listPlans,
@@ -14,7 +15,8 @@ import {
 
 export interface BillingProvider {
   getSnapshot(workspaceId: WorkspaceId): Promise<BillingSnapshot>;
-  getPlans(): PlanDefinition[];
+  /** Plans a workspace can compare and choose from. */
+  getPlans(): PublicPricingPlan[];
   upgradeIntent(
     workspaceId: WorkspaceId,
     planId: PlanId,
@@ -37,15 +39,15 @@ export class UnconfiguredBillingProvider implements BillingProvider {
     return {
       configured: false,
       subscription: {
-        planId: subscription?.planId ?? 'free',
+        planId: entitlements.planId,
         status: subscription?.status ?? 'active',
       },
       entitlements,
     };
   }
 
-  getPlans(): PlanDefinition[] {
-    return listPlans();
+  getPlans(): PublicPricingPlan[] {
+    return publicPricingPlans(listPlans());
   }
 
   async upgradeIntent(
@@ -78,7 +80,7 @@ export class BillingService {
     return this.provider.getSnapshot(workspaceId);
   }
 
-  getPlans(): PlanDefinition[] {
+  getPlans(): PublicPricingPlan[] {
     return this.provider.getPlans();
   }
 

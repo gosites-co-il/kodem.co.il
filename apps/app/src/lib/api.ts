@@ -53,8 +53,8 @@ import type {
   LegalConsentSource,
   Member,
   PendingLegalDocument,
-  PlanDefinition,
   PlanId,
+  PublicPricingPlan,
   Recommendation,
   RoleName,
   SetupStateResponse,
@@ -513,7 +513,7 @@ export const api = {
   },
 
   getBillingPlans() {
-    return request<{ plans: PlanDefinition[] }>('/billing/plans');
+    return request<{ plans: PublicPricingPlan[] }>('/billing/plans');
   },
 
   upgradeIntent(planId: PlanId) {

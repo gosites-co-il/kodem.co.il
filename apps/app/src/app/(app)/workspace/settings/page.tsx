@@ -7,11 +7,11 @@ import type {
   BusinessRecordField,
   BusinessRecordView,
   OnboardingStatus,
-  PlanId,
   RoleName,
   UsageMetric,
   WorkspaceStatus,
 } from '@kodem/contracts';
+import { planDisplayName } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Card,
@@ -44,13 +44,6 @@ const ONBOARDING_LABELS: Record<OnboardingStatus, string> = {
   NOT_STARTED: 'לא התחילה',
   IN_PROGRESS: 'בתהליך',
   COMPLETED: 'הושלמה',
-};
-
-const PLAN_LABELS: Record<PlanId, string> = {
-  free: 'חינם',
-  starter: 'Starter',
-  growth: 'Growth',
-  enterprise: 'Enterprise',
 };
 
 const MODULE_LABELS: Record<string, string> = {
@@ -249,7 +242,7 @@ export default function WorkspaceSettingsPage() {
           <CardHeader>
             <CardTitle className="text-base">תוכנית</CardTitle>
             <CardDescription>
-              {PLAN_LABELS[planId]} · {billing?.subscription.status ?? 'active'}
+              {planDisplayName(planId)} · {billing?.subscription.status ?? 'active'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

@@ -1,7 +1,8 @@
 import type { ModuleId } from './workspace-setup';
 import type { WorkspaceId } from './ids';
 
-export type PlanId = 'free' | 'starter' | 'growth' | 'enterprise';
+/** A plan's id in the price list (see PricingPlan), e.g. 'free', 'starter', 'beta'. */
+export type PlanId = string;
 
 export type SubscriptionStatus =
   | 'active'
@@ -15,14 +16,6 @@ export type UsageMetric =
   | 'events'
   | 'ai_requests'
   | 'workspaces';
-
-export interface PlanDefinition {
-  id: PlanId;
-  name: string;
-  monthlyPrice: number;
-  modules: ModuleId[];
-  limits: Record<UsageMetric, number | null>;
-}
 
 export interface Subscription {
   id: string;

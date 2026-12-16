@@ -1,79 +1,30 @@
-import type {
-  ModuleId,
-  PlanDefinition,
-  PlanId,
-  UsageMetric,
+import {
+  DEFAULT_PRICING_PLANS,
+  normalizePlanId,
+  resolvePricingPlan,
+  type PlanId,
+  type PricingPlan,
+  type UsageMetric,
 } from '@kodem/contracts';
 
-export type { PlanId, PlanDefinition, UsageMetric };
+export type { PlanId, PricingPlan, UsageMetric };
 
-const FREE_MODULES: ModuleId[] = [
-  'crm',
-  'conversations',
-  'knowledge',
-  'insights',
-  'digital_card',
-];
-
-const STARTER_MODULES: ModuleId[] = [...FREE_MODULES, 'campaign_manager'];
-const GROWTH_MODULES: ModuleId[] = [...STARTER_MODULES, 'automation'];
-const ENTERPRISE_MODULES: ModuleId[] = [...GROWTH_MODULES, 'external_ai'];
-
-export const PLANS: Record<PlanId, PlanDefinition> = {
-  free: {
-    id: 'free',
-    name: 'Free',
-    monthlyPrice: 0,
-    modules: FREE_MODULES,
-    limits: {
-      members: 2,
-      events: 500,
-      ai_requests: 100,
-      workspaces: 1,
-    },
-  },
-  starter: {
-    id: 'starter',
-    name: 'Starter',
-    monthlyPrice: 49,
-    modules: STARTER_MODULES,
-    limits: {
-      members: 5,
-      events: 5000,
-      ai_requests: 1000,
-      workspaces: 1,
-    },
-  },
-  growth: {
-    id: 'growth',
-    name: 'Growth',
-    monthlyPrice: 149,
-    modules: GROWTH_MODULES,
-    limits: {
-      members: 15,
-      events: 50000,
-      ai_requests: 10000,
-      workspaces: 3,
-    },
-  },
-  enterprise: {
-    id: 'enterprise',
-    name: 'Enterprise',
-    monthlyPrice: 0,
-    modules: ENTERPRISE_MODULES,
-    limits: {
-      members: null,
-      events: null,
-      ai_requests: null,
-      workspaces: null,
-    },
-  },
-};
-
-export function getPlan(planId: PlanId): PlanDefinition {
-  return PLANS[planId];
+/**
+ * The built-in price list. Stored plans replace it once the pricing table
+ * exists; until then (and as the fallback) these are the plans.
+ */
+export function getPlan(planId: PlanId | null | undefined): PricingPlan {
+  return resolvePricingPlan(DEFAULT_PRICING_PLANS, planId);
 }
 
-export function listPlans(): PlanDefinition[] {
-  return Object.values(PLANS);
+/** Active plans in display order. */
+export function listPlans(): PricingPlan[] {
+  return DEFAULT_PRICING_PLANS.filter((p) => p.active).sort((a, b) => a.position - b.position);
+}
+
+/** Whether a plan id names an active plan (legacy aliases allowed). */
+export function isAssignablePlanId(planId: string | null | undefined): boolean {
+  if (!planId?.trim()) return false;
+  const id = normalizePlanId(planId);
+  return listPlans().some((p) => p.id === id);
 }

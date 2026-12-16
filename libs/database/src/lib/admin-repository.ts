@@ -1,4 +1,4 @@
-import { PlanId, UserId, WorkspaceId } from '@kodem/contracts';
+import { normalizePlanId, PlanId, UserId, WorkspaceId } from '@kodem/contracts';
 import { getPrismaClient } from './client';
 import { mapWorkspaceRowToDomain } from './mappers/workspace.mapper';
 
@@ -31,7 +31,7 @@ export class AdminRepository {
         name: row.owner.name,
       },
       memberCount: row._count.members,
-      planId: isPlanId(row.subscription?.planId) ? row.subscription.planId : 'free',
+      planId: normalizePlanId(row.subscription?.planId),
     }));
   }
 
@@ -110,8 +110,3 @@ export class AdminRepository {
   }
 }
 
-const PLAN_IDS: PlanId[] = ['free', 'starter', 'growth', 'enterprise'];
-
-function isPlanId(value: string | null | undefined): value is PlanId {
-  return PLAN_IDS.includes(value as PlanId);
-}

@@ -28,6 +28,7 @@ export * from './lib/engines';
 export * from './lib/oauth';
 export * from './lib/auth';
 export * from './lib/subscription';
+export * from './lib/pricing';
 export * from './lib/billing';
 export * from './lib/catalog';
 export * from './lib/feature-flags';

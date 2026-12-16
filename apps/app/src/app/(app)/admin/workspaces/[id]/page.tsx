@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import {
   SystemRole,
   type AdminWorkspaceDetail,
-  type PlanId,
+  planDisplayName,
   type RoleName,
 } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
@@ -20,13 +20,6 @@ import {
 } from '@kodem/design-system/components/ui/table';
 import { api, isApiError } from '../../../../../lib/api';
 import { ROUTES } from '../../../../../lib/constants';
-
-const PLAN_LABELS: Record<PlanId, string> = {
-  free: 'Free',
-  starter: 'Starter',
-  growth: 'Growth',
-  enterprise: 'Enterprise',
-};
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'פעיל',
@@ -98,7 +91,7 @@ export default function AdminWorkspaceDetailPage() {
           <div className="space-y-1">
             <h2 className="text-xl font-semibold">{detail.workspace.name}</h2>
             <p className="text-sm text-muted-foreground">
-              {detail.owner.name} · {PLAN_LABELS[detail.planId]} ·{' '}
+              {detail.owner.name} · {planDisplayName(detail.planId)} ·{' '}
               {STATUS_LABELS[detail.workspace.status] ?? detail.workspace.status} ·{' '}
               {STATUS_LABELS[detail.workspace.onboardingStatus] ??
                 detail.workspace.onboardingStatus}

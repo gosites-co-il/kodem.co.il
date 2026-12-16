@@ -13,7 +13,7 @@ export class PlatformConfigController {
       plans: listPlans().map((p) => ({
         id: p.id,
         name: p.name,
-        monthlyPrice: p.monthlyPrice,
+        priceMonthly: p.priceMonthly,
       })),
       flags: {
         billingConfigured: false,

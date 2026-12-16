@@ -48,10 +48,9 @@ export class EntitlementsService {
   async resolve(workspaceId: WorkspaceId): Promise<ResolvedEntitlements> {
     const subscription =
       await this.subscriptionRepo.findByWorkspaceId(workspaceId);
-    const planId: PlanId = subscription?.planId ?? 'free';
-    const plan = getPlan(planId);
+    const plan = getPlan(subscription?.planId);
     return {
-      planId,
+      planId: plan.id,
       modules: [...plan.modules],
       limits: { ...plan.limits },
     };

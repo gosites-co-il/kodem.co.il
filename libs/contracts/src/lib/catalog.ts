@@ -1,5 +1,4 @@
 import type { ModuleId, IntegrationId } from './workspace-setup';
-import type { PlanId } from './subscription';
 import type {
   ConnectionCapability,
   ConnectionProviderId,
@@ -13,9 +12,6 @@ export interface PlatformModuleDefinition {
   name: string;
   description?: string;
   category: ModuleCategory;
-  commercial: {
-    includedIn: PlanId[];
-  };
   capabilities?: string[];
 }
 

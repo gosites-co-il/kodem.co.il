@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { AdminUserListItem, AdminWorkspaceListItem, PlanId } from '@kodem/contracts';
+import {
+  DEFAULT_PRICING_PLANS,
+  type AdminUserListItem,
+  type AdminWorkspaceListItem,
+  type PlanId,
+} from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Dialog,
@@ -26,12 +31,10 @@ import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
 import { useAuth } from '../../../../providers/auth-provider';
 
-const PLAN_OPTIONS: { value: PlanId; label: string }[] = [
-  { value: 'free', label: 'Free' },
-  { value: 'starter', label: 'Starter' },
-  { value: 'growth', label: 'Growth' },
-  { value: 'enterprise', label: 'Enterprise' },
-];
+/** Plans an admin can assign (Beta included; it is never sold). */
+const PLAN_OPTIONS = DEFAULT_PRICING_PLANS.filter((plan) => plan.active)
+  .sort((a, b) => a.position - b.position)
+  .map((plan) => ({ value: plan.id, label: plan.name }));
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'פעיל' },

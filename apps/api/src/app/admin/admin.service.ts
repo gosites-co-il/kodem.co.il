@@ -7,6 +7,7 @@ import {
   AdminUserListItem,
   AdminWorkspaceDetail,
   AdminWorkspaceListItem,
+  normalizePlanId,
   PlanId,
   RoleName,
   ONBOARDING_STATUSES,
@@ -27,7 +28,7 @@ import {
   WorkspaceRepository,
 } from '@kodem/database';
 import { isPlatformSuperAdminEmail } from '@kodem/platform/auth';
-import { SubscriptionService } from '@kodem/platform/subscription';
+import { isAssignablePlanId, SubscriptionService } from '@kodem/platform/subscription';
 import { WorkspaceModuleService, WorkspaceService } from '@kodem/platform/workspace';
 
 const WORKSPACE_STATUSES: WorkspaceStatus[] = [
@@ -232,8 +233,8 @@ export class AdminService {
   ): Promise<AdminWorkspaceListItem> {
     const existing = await this.workspaceRepo.findById(id);
     if (!existing) throw new Error('הסביבה לא נמצאה');
-    if (!isPlanId(planId)) throw new Error('תוכנית לא תקינה');
-    await this.subscriptions.setPlan(id, planId);
+    if (!isAssignablePlanId(planId)) throw new Error('תוכנית לא תקינה');
+    await this.subscriptions.setPlan(id, normalizePlanId(planId));
     await this.modules.syncToEntitlements(id);
     return this.workspaceItem(id);
   }
@@ -504,7 +505,7 @@ export class AdminService {
 
   private async planIdFor(id: WorkspaceId): Promise<PlanId> {
     const subscription = await this.subscriptions.getByWorkspace(id);
-    return isPlanId(subscription?.planId) ? subscription.planId : 'free';
+    return normalizePlanId(subscription?.planId);
   }
 
   private async userItem(id: UserId): Promise<AdminUserListItem> {
@@ -559,12 +560,6 @@ function isOnboardingStatus(
     value &&
       (ONBOARDING_STATUSES as readonly string[]).includes(value),
   );
-}
-
-const PLAN_IDS: PlanId[] = ['free', 'starter', 'growth', 'enterprise'];
-
-function isPlanId(value: string | null | undefined): value is PlanId {
-  return Boolean(value && PLAN_IDS.includes(value as PlanId));
 }
 
 function isMemberRole(value: string): value is RoleName {
