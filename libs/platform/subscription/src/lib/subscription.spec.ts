@@ -1,4 +1,5 @@
-import { getPlan, isAssignablePlanId, listPlans } from './plans';
+import { getPlan, listPlans } from './plans';
+import { builtInPlanCatalog, isAssignablePlan } from './plan-catalog';
 import { EntitlementsService } from './entitlements.service';
 import type { Subscription, WorkspaceId } from '@kodem/contracts';
 
@@ -31,12 +32,15 @@ describe('subscription plans', () => {
     expect(getPlan(null).id).toBe('free');
   });
 
-  it('lists active plans in order and knows which ids can be assigned', () => {
+  it('lists active plans in order', () => {
     expect(listPlans().map((p) => p.id)).toEqual(['free', 'beta', 'starter', 'growth', 'pro']);
-    expect(isAssignablePlanId('beta')).toBe(true);
-    expect(isAssignablePlanId('enterprise')).toBe(true);
-    expect(isAssignablePlanId('no-such-plan')).toBe(false);
-    expect(isAssignablePlanId('')).toBe(false);
+  });
+
+  it('knows which plan ids can be assigned', async () => {
+    expect(await isAssignablePlan(builtInPlanCatalog, 'beta')).toBe(true);
+    expect(await isAssignablePlan(builtInPlanCatalog, 'enterprise')).toBe(true);
+    expect(await isAssignablePlan(builtInPlanCatalog, 'no-such-plan')).toBe(false);
+    expect(await isAssignablePlan(builtInPlanCatalog, '')).toBe(false);
   });
 
   it('resolves a legacy enterprise subscription to unlimited pro entitlements', async () => {
@@ -54,7 +58,7 @@ describe('subscription plans', () => {
       findByWorkspaceId: async () => sub,
       create: async () => sub,
       updatePlan: async () => sub,
-    });
+    }, builtInPlanCatalog);
     const resolved = await entitlements.resolve('ws_test' as WorkspaceId);
     expect(resolved.planId).toBe('pro');
     expect(resolved.limits.ai_requests).toBeNull();
@@ -69,7 +73,7 @@ describe('subscription plans', () => {
       updatePlan: async () => {
         throw new Error('should not update');
       },
-    });
+    }, builtInPlanCatalog);
     const resolved = await entitlements.resolve('ws_test' as WorkspaceId);
     expect(resolved.planId).toBe('free');
     expect(resolved.modules).toEqual(getPlan('free').modules);
@@ -96,7 +100,7 @@ describe('subscription plans', () => {
       findByWorkspaceId: async () => sub,
       create: async () => sub,
       updatePlan: async () => sub,
-    });
+    }, builtInPlanCatalog);
     expect(
       await entitlements.hasModule('ws_test' as WorkspaceId, 'campaign_manager'),
     ).toBe(true);

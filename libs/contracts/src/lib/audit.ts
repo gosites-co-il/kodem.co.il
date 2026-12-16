@@ -10,6 +10,8 @@ export type AuditAction =
   | 'workspace.deactivated'
   | 'workspace.left'
   | 'subscription.plan_changed'
+  | 'pricing.plan_created'
+  | 'pricing.plan_updated'
   | 'auth.signup'
   | 'auth.password_reset_requested'
   | 'auth.password_reset_completed'

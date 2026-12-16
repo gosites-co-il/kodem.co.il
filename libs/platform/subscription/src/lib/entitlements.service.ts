@@ -7,7 +7,7 @@ import type {
   WorkspaceId,
 } from '@kodem/contracts';
 import { SubscriptionRepository as DbSubscriptionRepository } from '@kodem/database';
-import { getPlan } from './plans';
+import { defaultPlanCatalog, resolvePlan, type PlanCatalog } from './plan-catalog';
 
 export interface SubscriptionRepository {
   findByWorkspaceId(workspaceId: WorkspaceId): Promise<Subscription | null>;
@@ -39,16 +39,18 @@ export class UsageLimitExceededError extends Error {
 
 export class EntitlementsService {
   private readonly subscriptionRepo: SubscriptionRepository;
+  private readonly plans: PlanCatalog;
 
-  constructor(subscriptionRepo?: SubscriptionRepository) {
+  constructor(subscriptionRepo?: SubscriptionRepository, plans?: PlanCatalog) {
     this.subscriptionRepo =
       subscriptionRepo ?? new DbSubscriptionRepository();
+    this.plans = plans ?? defaultPlanCatalog();
   }
 
   async resolve(workspaceId: WorkspaceId): Promise<ResolvedEntitlements> {
     const subscription =
       await this.subscriptionRepo.findByWorkspaceId(workspaceId);
-    const plan = getPlan(subscription?.planId);
+    const plan = await resolvePlan(this.plans, subscription?.planId);
     return {
       planId: plan.id,
       modules: [...plan.modules],

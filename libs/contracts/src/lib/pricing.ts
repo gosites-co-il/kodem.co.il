@@ -373,3 +373,11 @@ export function planDisplayName(planId: string | null | undefined): string {
   const id = normalizePlanId(planId);
   return DEFAULT_PRICING_PLANS.find((p) => p.id === id)?.name ?? id;
 }
+
+/** A plan as the admin price-list editor sees it. */
+export interface AdminPricingPlan extends PricingPlan {
+  /** Workspaces currently subscribed (legacy ids counted under their plan). */
+  subscribers: number;
+  /** Free and Beta: cannot be deactivated; Beta is never public. */
+  system: boolean;
+}

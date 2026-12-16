@@ -7,16 +7,17 @@ import type {
 } from '@kodem/contracts';
 import { publicPricingPlans } from '@kodem/contracts';
 import {
+  defaultPlanCatalog,
   EntitlementsService,
-  listPlans,
   SubscriptionService,
+  type PlanCatalog,
   type SubscriptionRepository,
 } from '@kodem/platform/subscription';
 
 export interface BillingProvider {
   getSnapshot(workspaceId: WorkspaceId): Promise<BillingSnapshot>;
   /** Plans a workspace can compare and choose from. */
-  getPlans(): PublicPricingPlan[];
+  getPlans(): Promise<PublicPricingPlan[]>;
   upgradeIntent(
     workspaceId: WorkspaceId,
     planId: PlanId,
@@ -27,6 +28,7 @@ export class UnconfiguredBillingProvider implements BillingProvider {
   constructor(
     private readonly subscriptions: SubscriptionService,
     private readonly entitlements: EntitlementsService,
+    private readonly plans: PlanCatalog = defaultPlanCatalog(),
   ) {}
 
   async getSnapshot(workspaceId: WorkspaceId): Promise<BillingSnapshot> {
@@ -46,8 +48,8 @@ export class UnconfiguredBillingProvider implements BillingProvider {
     };
   }
 
-  getPlans(): PublicPricingPlan[] {
-    return publicPricingPlans(listPlans());
+  async getPlans(): Promise<PublicPricingPlan[]> {
+    return publicPricingPlans(await this.plans.list());
   }
 
   async upgradeIntent(
@@ -80,7 +82,7 @@ export class BillingService {
     return this.provider.getSnapshot(workspaceId);
   }
 
-  getPlans(): PublicPricingPlan[] {
+  getPlans(): Promise<PublicPricingPlan[]> {
     return this.provider.getPlans();
   }
 

@@ -33,8 +33,8 @@ export class BillingController {
 
   @Get('plans')
   @RequirePermissions('workspace.billing.read')
-  plans() {
-    return { plans: this.billing.getPlans() };
+  async plans() {
+    return { plans: await this.billing.getPlans() };
   }
 
   @Post('upgrade-intent')

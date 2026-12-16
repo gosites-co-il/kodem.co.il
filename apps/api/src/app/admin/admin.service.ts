@@ -28,7 +28,7 @@ import {
   WorkspaceRepository,
 } from '@kodem/database';
 import { isPlatformSuperAdminEmail } from '@kodem/platform/auth';
-import { isAssignablePlanId, SubscriptionService } from '@kodem/platform/subscription';
+import { defaultPlanCatalog, isAssignablePlan, SubscriptionService } from '@kodem/platform/subscription';
 import { WorkspaceModuleService, WorkspaceService } from '@kodem/platform/workspace';
 
 const WORKSPACE_STATUSES: WorkspaceStatus[] = [
@@ -233,7 +233,7 @@ export class AdminService {
   ): Promise<AdminWorkspaceListItem> {
     const existing = await this.workspaceRepo.findById(id);
     if (!existing) throw new Error('הסביבה לא נמצאה');
-    if (!isAssignablePlanId(planId)) throw new Error('תוכנית לא תקינה');
+    if (!(await isAssignablePlan(defaultPlanCatalog(), planId))) throw new Error('תוכנית לא תקינה');
     await this.subscriptions.setPlan(id, normalizePlanId(planId));
     await this.modules.syncToEntitlements(id);
     return this.workspaceItem(id);

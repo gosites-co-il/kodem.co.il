@@ -12,3 +12,4 @@ export * from './lib/agent-settings-repository';
 export * from './lib/business-search-log-repository';
 export * from './lib/legal-consent-repository';
 export * from './lib/mappers';
+export * from './lib/pricing-repository';
