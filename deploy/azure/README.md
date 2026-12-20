@@ -165,7 +165,7 @@ Variables:
 | `OAUTH_META_WHATSAPP_CLIENT_ID` | Optional; Meta WhatsApp Connection |
 | `META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID` | Optional; Facebook Login for Business Embedded Signup config id |
 | `AI_PROVIDER` | Optional (`openai`, `gemini`, `grok`, or `nvidia`). Empty keeps fact-based understanding |
-| `AI_SEARCH_PROVIDER` | Optional (`openai` or `gemini`); business name search in the hero/setup. Empty disables it (link-only fallback) |
+| `AI_SEARCH_PROVIDER` | Set to `openai` or `gemini` for business name search in the hero/setup. If unset, setup reports that search is unavailable. |
 | `AI_SEARCH_MODEL` | Optional; model for `AI_SEARCH_PROVIDER`. Empty uses the provider default |
 | `SYSTEM_MAIL_PROVIDER` | Optional (`stub` default, set `resend` for system/transactional mail) |
 | `MAIL_FROM` | System From address (must be verified on Resend when using `resend`) |

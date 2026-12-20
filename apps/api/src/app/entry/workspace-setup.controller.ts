@@ -33,7 +33,7 @@ import {
 } from '../auth/auth-cookies';
 
 const RATE_LIMITED_MESSAGE =
-  'יותר מדי חיפושים. אפשר להדביק לינק לאתר או לרשת במקום.';
+  'הגעתם למגבלת החיפושים. נסו שוב מאוחר יותר.';
 
 /** sha256 of the caller IP salted with the JWT secret; the raw IP is never stored or logged. */
 function hashIp(req: Request): string {

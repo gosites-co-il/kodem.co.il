@@ -176,19 +176,8 @@ function FieldHint({
 
 export function BusinessDiscoveryScreen(props: SetupScreenProps) {
   const { state, onRefresh } = props;
-  // Search sub-state: until a candidate is picked or a pasted link dismissed it.
   if (isBusinessSearchPending(state.setup.businessSearch)) {
-    return (
-      <BusinessSearchPanel
-        state={state}
-        onRefresh={onRefresh}
-        onPasteLink={async (url) => {
-          // Errors propagate to the panel, which shows them under the link input.
-          await api.discoverWebsite(url);
-          await onRefresh();
-        }}
-      />
-    );
+    return <BusinessSearchPanel state={state} onRefresh={onRefresh} />;
   }
   return <BusinessDiscoveryForm {...props} />;
 }

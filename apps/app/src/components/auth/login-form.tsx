@@ -11,6 +11,7 @@ import { api, isApiError } from '../../lib/api';
 import { claimGuestWorkspaceIfPending } from '../../lib/auth/claim-guest';
 import { completeAuthFlow } from '../../lib/auth/session';
 import { ROUTES } from '../../lib/constants';
+import { marketingOrigin } from '../../lib/marketing-origin';
 import { useAuth } from '../../providers/auth-provider';
 import { AuthShell, authFieldClasses } from './auth-shell';
 import { OAuthButton } from './oauth-button';
@@ -65,6 +66,7 @@ export function LoginForm() {
     <AuthShell
       title="כניסה לחשבון"
       description="התחברו או הרשמו על מנת להמשיך"
+      marketingReturnHref={marketingOrigin()}
       footer={
         <>
           אין לכם חשבון?{' '}

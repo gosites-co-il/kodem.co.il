@@ -1,0 +1,11 @@
+{
+ "page": null,
+ "url": "http://localhost:4321/",
+ "root": null,
+ "kind": "software",
+ "category": "מערכת פרסום ומכירות",
+ "primary": "חיפוש העסק",
+ "rounds": 3,
+ "start": "2026-12-16T02:07:24.064Z",
+ "by": "gate.mjs --start"
+}

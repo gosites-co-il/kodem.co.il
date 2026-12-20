@@ -37,7 +37,7 @@ import { BusinessDiscoveryScreen } from './screens/business-discovery-screen';
 import { BusinessUnderstandingScreen } from './screens/business-understanding-screen';
 import { ConnectionsScreen } from './screens/connections-screen';
 import { ReadyScreen } from './screens/ready-screen';
-import { BusinessLinkForm } from './screens/business-link-form';
+import { BusinessNameForm } from './screens/business-name-form';
 
 /** Provisional labels for the horizontal stepper. */
 const SETUP_STEPPER_STEPS: readonly SetupStepperStep[] = [
@@ -88,18 +88,13 @@ const SETUP_BRAND_COPY: Record<
   },
 };
 
-/** Nothing to poll before a guest workspace exists. */
-async function noopRefresh(): Promise<void> {
-  return undefined;
-}
-
 function normalizeWebsiteUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
-/** Marketing hero hands off either a website URL or a business name. */
+/** Keep accepting websiteUrl from existing setup links. */
 function hasLandingBootstrap(params: {
   get(name: string): string | null;
 }): boolean {
@@ -127,14 +122,11 @@ export function SetupJourney() {
   const { setSession } = useAuth();
   const [state, setState] = useState<SetupStateResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Guest bootstrap by name hit the search rate limit: offer a link instead. */
-  const [guestLinkFallback, setGuestLinkFallback] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** Bumps on start-over so IdentityScreen remounts even if URL stays /setup/welcome. */
   const [identityEpoch, setIdentityEpoch] = useState(0);
   const loadGeneration = useRef(0);
-  const guestBootstrapDone = useRef(false);
   const startOverStarted = useRef(false);
 
   const clearWebsiteUrlQuery = useCallback(() => {
@@ -185,20 +177,6 @@ export function SetupJourney() {
     [setSession],
   );
 
-  /** Rate-limited name bootstrap → continue as a guest from a pasted link. */
-  const startGuestFromLink = useCallback(
-    async (url: string) => {
-      const guest = await api.createGuestSetup({
-        websiteUrl: normalizeWebsiteUrl(url),
-      });
-      adoptGuest(guest);
-      setGuestLinkFallback(false);
-      setError(null);
-      clearWebsiteUrlQuery();
-    },
-    [adoptGuest, clearWebsiteUrlQuery],
-  );
-
   // Guest bootstrap from marketing hero (websiteUrl or businessName).
   // Read the landing query once so clearing it does not cancel this request.
   const landingQuery = useRef(searchParams);
@@ -218,41 +196,18 @@ export function SetupJourney() {
       storeGuestReturnTo(resolveMarketingReturnUrl(returnToParam));
     }
 
-    if (guestBootstrapDone.current) {
-      return () => {
-        ignore = true;
-      };
-    }
-    guestBootstrapDone.current = true;
     const rawUrl = params.get('websiteUrl')?.trim() ?? '';
     const businessName = params.get('businessName')?.trim() ?? '';
-    if (!rawUrl && !businessName) {
-      void (async () => {
-        try {
-          const next = await api.getSetup();
-          if (ignore) return;
-          setState(next);
-          setError(null);
-        } catch (err) {
-          if (ignore) return;
-          setError(
-            isApiError(err) ? err.message : 'לא ניתן לטעון את ההגדרה.',
-          );
-        } finally {
-          setIsLoading(false);
-        }
-      })();
-      return () => {
-        ignore = true;
-      };
-    }
-
     // websiteUrl wins when both are present (same rule as the API).
     const websiteUrl = rawUrl ? normalizeWebsiteUrl(rawUrl) : '';
-    void (async () => {
-      setIsLoading(true);
-      setError(null);
+    // Let Strict Mode clean up its first mount before starting a guest request.
+    const timer = window.setTimeout(async () => {
       try {
+        if (!websiteUrl && !businessName) {
+          const next = await api.getSetup();
+          if (!ignore) setState(next);
+          return;
+        }
         const token = getToken();
         if (token) {
           try {
@@ -282,7 +237,7 @@ export function SetupJourney() {
                   setError(
                     isApiError(searchErr)
                       ? searchErr.message
-                      : 'החיפוש נכשל. אפשר להדביק לינק לאתר או לרשת במקום.',
+                      : 'החיפוש נכשל. נסו שוב.',
                   );
                 }
               }
@@ -303,19 +258,19 @@ export function SetupJourney() {
         clearLandingQuery.current();
       } catch (err) {
         if (ignore) return;
-        if (!websiteUrl && isApiError(err) && err.status === 429) {
-          setGuestLinkFallback(true);
-        }
         setError(
           isApiError(err)
             ? err.message
-            : 'לא ניתן להתחיל הגדרה כאורח. נסו שוב.',
+            : websiteUrl || businessName
+              ? 'לא ניתן להתחיל הגדרה כאורח. נסו שוב.'
+              : 'לא ניתן לטעון את ההגדרה.',
         );
       } finally {
-        setIsLoading(false);
+        if (!ignore) setIsLoading(false);
       }
-    })();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       ignore = true;
     };
   }, [adoptGuest]);
@@ -640,15 +595,22 @@ export function SetupJourney() {
     );
   }
 
-  if (guestLinkFallback && !state) {
+  const requestedName = searchParams.get('businessName')?.trim();
+  if (error && !state && requestedName && !searchParams.get('websiteUrl')) {
     return frame(
       'business_discovery',
       <SetupShell centered>
         <div className="mx-auto w-full max-w-md space-y-3 text-start">
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          <BusinessLinkForm
-            onPasteLink={startGuestFromLink}
-            onRefresh={noopRefresh}
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <BusinessNameForm
+            guest
+            initialName={requestedName}
+            onSearch={async (businessName) => {
+              const guest = await api.createGuestSetup({ businessName });
+              adoptGuest(guest);
+              setError(null);
+              clearWebsiteUrlQuery();
+            }}
           />
         </div>
       </SetupShell>,

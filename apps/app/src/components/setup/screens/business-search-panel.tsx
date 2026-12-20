@@ -3,16 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { SetupStateResponse } from '@kodem/contracts';
-import { Button } from '@kodem/design-system/components/ui/button';
-import { Input } from '@kodem/design-system/components/ui/input';
-import { Label } from '@kodem/design-system/components/ui/label';
 import { api, isApiError } from '../../../lib/api';
 import { SetupHeadline, SetupShell } from '../setup-shell';
 import {
   BusinessCandidateCard,
   BusinessCandidateCardSkeleton,
 } from './business-candidate-card';
-import { BusinessLinkForm } from './business-link-form';
+import { BusinessNameForm } from './business-name-form';
 
 const RUNNING_LINES = [
   'בודקים בגוגל',
@@ -22,27 +19,17 @@ const RUNNING_LINES = [
   'מאמתים קישורים',
 ] as const;
 
-const RATE_LIMITED_MESSAGE =
-  'יותר מדי חיפושים. אפשר להדביק לינק לאתר או לרשת במקום.';
-const NOT_FOUND_SUBTITLE = 'אפשר להדביק לינק לאתר או לרשת, או לחפש שוב עם עיר';
-const LINK_ONLY_SUBTITLE = 'אפשר להדביק לינק לאתר או לרשת';
-
 export function BusinessSearchPanel({
   state,
   onRefresh,
-  onPasteLink,
 }: {
   state: SetupStateResponse;
   onRefresh: () => Promise<void>;
-  onPasteLink: (url: string) => Promise<void>;
 }) {
   const search = state.setup.businessSearch;
   const [selecting, setSelecting] = useState(false);
-  const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showRefine, setShowRefine] = useState(false);
-  const [showLink, setShowLink] = useState(false);
-  const [hint, setHint] = useState(search?.hint ?? '');
   const [lineIndex, setLineIndex] = useState(0);
   /** Search (by startedAt) that already had its single candidate auto-selected. */
   const autoSelectedFor = useRef<string | null>(null);
@@ -97,27 +84,6 @@ export function BusinessSearchPanel({
     void select(singleCandidateId);
   }, [singleCandidateId, search, select]);
 
-  async function searchAgain() {
-    if (!search) return;
-    setSearching(true);
-    setError(null);
-    try {
-      await api.searchBusiness(search.query, hint.trim() || undefined);
-      setShowRefine(false);
-      await onRefresh();
-    } catch (err) {
-      setError(
-        isApiError(err) && err.status === 429
-          ? RATE_LIMITED_MESSAGE
-          : isApiError(err)
-            ? err.message
-            : 'החיפוש נכשל. נסו שוב.',
-      );
-    } finally {
-      setSearching(false);
-    }
-  }
-
   if (!search) return null;
 
   if (showChoosing) {
@@ -151,33 +117,17 @@ export function BusinessSearchPanel({
     );
   }
 
-  const hintSearch = (
-    <form
-      className="space-y-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void searchAgain();
+  const nameSearch = (
+    <BusinessNameForm
+      initialName={search.query}
+      guest={state.setup.guest}
+      onSearch={async (name) => {
+        await api.searchBusiness(name);
+        setShowRefine(false);
+        setError(null);
+        await onRefresh();
       }}
-    >
-      <Label htmlFor="business-search-hint">עיר או תחום</Label>
-      <div className="flex gap-2">
-        <Input
-          id="business-search-hint"
-          value={hint}
-          onChange={(e) => setHint(e.target.value)}
-        />
-        <Button type="submit" disabled={searching || !hint.trim()}>
-          {searching ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : null}
-          חפשו שוב
-        </Button>
-      </div>
-    </form>
-  );
-
-  const linkInput = (
-    <BusinessLinkForm onPasteLink={onPasteLink} onRefresh={onRefresh} />
+    />
   );
 
   const errorLine = error ? (
@@ -200,48 +150,37 @@ export function BusinessSearchPanel({
         </div>
         <div className="mt-5 space-y-3 text-start">
           {errorLine}
-          <div className="flex flex-wrap items-center gap-4 text-sm">
-            <button
-              type="button"
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-              onClick={() => setShowRefine((v) => !v)}
-            >
-              אף אחד מאלה
-            </button>
-            <button
-              type="button"
-              className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-              onClick={() => setShowLink((v) => !v)}
-            >
-              או הדביקו לינק
-            </button>
-          </div>
-          {showRefine ? hintSearch : null}
-          {showLink ? linkInput : null}
+          <button
+            type="button"
+            className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+            aria-expanded={showRefine}
+            onClick={() => setShowRefine((v) => !v)}
+          >
+            אף אחד מאלה
+          </button>
+          {showRefine ? nameSearch : null}
         </div>
       </SetupShell>
     );
   }
 
-  const rateLimited = search.failure === 'rate_limited';
-  // Searching again cannot help when the limit is hit or search is not configured.
-  const canSearchAgain = !rateLimited && search.failure !== 'not_configured';
   return (
     <SetupShell centered={false}>
       <SetupHeadline
         compact
-        title="לא מצאנו את העסק"
+        title={status === 'failed' ? 'החיפוש לא הושלם' : 'לא מצאנו את העסק'}
         subtitle={
-          rateLimited
-            ? RATE_LIMITED_MESSAGE
-            : canSearchAgain
-              ? NOT_FOUND_SUBTITLE
-              : LINK_ONLY_SUBTITLE
+          search.failure === 'rate_limited'
+            ? 'הגעתם למגבלת החיפושים. נסו שוב מאוחר יותר.'
+            : search.failure === 'not_configured'
+              ? 'החיפוש לפי שם אינו זמין כרגע. נסו שוב מאוחר יותר.'
+              : status === 'failed'
+                ? 'אירעה תקלה בחיפוש. אפשר לנסות שוב.'
+                : 'בדקו את האיות או נסו שם נוסף של העסק.'
         }
       />
       <div className="space-y-4 text-start">
-        {linkInput}
-        {canSearchAgain ? hintSearch : null}
+        {nameSearch}
         {errorLine}
       </div>
     </SetupShell>

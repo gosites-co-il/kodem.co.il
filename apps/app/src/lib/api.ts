@@ -85,7 +85,7 @@ import type {
 } from '@kodem/contracts';
 
 import { API_URL } from './constants';
-import { clearToken, getToken, setToken } from './auth/storage';
+import { clearToken, getToken, needsTokenRefresh, setToken } from './auth/storage';
 import type { CrmOverviewResponse } from './crm';
 
 export interface AgentSettingsView {
@@ -161,6 +161,9 @@ async function refreshAccessToken(): Promise<string | null> {
           headers: { 'Content-Type': 'application/json' },
         });
         if (!res.ok) {
+          if (res.status !== 400 && res.status !== 401) {
+            throw createApiError(res.status, 'לא ניתן לחדש את החיבור כרגע. נסו שוב.');
+          }
           clearToken();
           return null;
         }
@@ -168,9 +171,6 @@ async function refreshAccessToken(): Promise<string | null> {
         const token = body.accessToken ?? body.token;
         if (token) setToken(token);
         return token ?? null;
-      } catch {
-        clearToken();
-        return null;
       } finally {
         refreshPromise = null;
       }
@@ -230,6 +230,14 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
+async function setupSessionRequest<T>(path: string, options?: RequestInit): Promise<T> {
+  if (!needsTokenRefresh(getToken())) return request<T>(path, options);
+  if (!(await refreshAccessToken())) {
+    throw createApiError(401, 'יש להתחבר מחדש כדי להמשיך.');
+  }
+  return request<T>(path, options, true);
+}
+
 function persistAuthTokens<T extends AuthResult>(result: T): T {
   const token = result.accessToken ?? result.token;
   if (token) setToken(token);
@@ -263,7 +271,7 @@ export const api = {
   },
 
   refresh() {
-    return refreshAccessToken();
+    return refreshAccessToken().catch(() => null);
   },
 
   logout() {
@@ -532,7 +540,7 @@ export const api = {
   },
 
   getSetup() {
-    return request<SetupStateResponse>('/workspace/setup');
+    return setupSessionRequest<SetupStateResponse>('/workspace/setup');
   },
 
   createGuestSetup(input: { websiteUrl: string } | { businessName: string }) {
@@ -543,7 +551,7 @@ export const api = {
   },
 
   searchBusiness(businessName: string, hint?: string) {
-    return request<SetupStateResponse>('/workspace/setup/search', {
+    return setupSessionRequest<SetupStateResponse>('/workspace/setup/search', {
       method: 'POST',
       body: JSON.stringify(
         hint?.trim() ? { businessName, hint } : { businessName },
@@ -552,7 +560,7 @@ export const api = {
   },
 
   selectBusinessCandidate(candidateId: string) {
-    return request<SetupStateResponse>('/workspace/setup/search/select', {
+    return setupSessionRequest<SetupStateResponse>('/workspace/setup/search/select', {
       method: 'POST',
       body: JSON.stringify({ candidateId }),
     });

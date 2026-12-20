@@ -7,7 +7,7 @@ import {
   type CarouselApi,
 } from '@kodem/design-system/components/ui/carousel';
 import { cn } from '@kodem/design-system/lib/utils';
-import { NAV_SIGNUP_HREF, SITE_CONFIG } from '../../lib/site-config';
+import { NAV_SIGNUP_HREF } from '../../lib/site-config';
 
 const SLIDES = [
   {
@@ -17,14 +17,14 @@ const SLIDES = [
     cta: { href: NAV_SIGNUP_HREF, label: 'מתחילים עכשיו' } as const,
   },
   {
-    id: 'link',
-    headline: `נותנים לינק. ${SITE_CONFIG.name} בונה את עצמה.`,
+    id: 'business-name',
+    headline: 'ההקמה מתחילה בשם העסק',
     body: 'בלי ידע טכני. בלי פרויקט ארוך. הקמה מלווה.',
     cta: { href: NAV_SIGNUP_HREF, label: 'מתחילים עכשיו' } as const,
   },
 ] as const;
 
-/** Two-slide hero for /how-it-works — signup story + link-in story. */
+/** Two-slide hero for /how-it-works. */
 export function HowItWorksHeroCarousel() {
   const [api, setApi] = useState<CarouselApi>();
   const [index, setIndex] = useState(0);

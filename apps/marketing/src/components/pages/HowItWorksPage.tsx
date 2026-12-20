@@ -1,7 +1,6 @@
 import { Button } from '@kodem/design-system/components/ui/button';
 import { BusinessLinkConnect } from '../landing/BusinessLinkConnect';
 import { HowItWorks } from '../landing/HowItWorks';
-import { SITE_CONFIG } from '../../lib/site-config';
 import { HowItWorksHeroCarousel } from './HowItWorksHeroCarousel';
 
 export function HowItWorksPage() {
@@ -14,10 +13,10 @@ export function HowItWorksPage() {
         <div className="container-site">
           <div className="reveal mx-auto flex max-w-xl flex-col items-center text-center">
             <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              נותנים לינק. {SITE_CONFIG.name} בונה את עצמה.
+              איך העסק שלכם מופיע ברשת?
             </h2>
             <p className="mt-3 text-white/70">
-              הדביקו לינק לעסק — ונמשיך משם.
+              הקלידו את שם העסק כדי לחפש את האתר והפרופילים שלו.
             </p>
             <BusinessLinkConnect className="mt-8" onDark />
           </div>

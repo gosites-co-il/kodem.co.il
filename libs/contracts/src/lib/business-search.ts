@@ -1,3 +1,6 @@
+/** A dotted brand (e.g. Booking.com) can be a name; an explicit URL is not. */
+export const BUSINESS_SEARCH_NAME_PATTERN = String.raw`(?!\s*(?:\w+:\/\/|[Ww]{3}\.|\S+\.\S+\/))\s*\S.*`;
+
 export type BusinessAssetType =
   | 'website'
   | 'instagram'

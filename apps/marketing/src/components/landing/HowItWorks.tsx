@@ -2,8 +2,8 @@ import { SITE_CONFIG } from '../../lib/site-config';
 
 const STEPS = [
   {
-    title: 'נותנים פרט אחד',
-    body: 'כתובת האתר, האינסטגרם או עמוד הפייסבוק שלך.',
+    title: 'מקלידים את שם העסק',
+    body: 'אנחנו מחפשים את האתר ואת הפרופילים של העסק ברשת.',
   },
   {
     title: `${SITE_CONFIG.name} לומדת את העסק`,
@@ -20,7 +20,6 @@ type Props = {
   showIntro?: boolean;
 };
 
-/** Link-in setup narrative — how KODEM builds itself from one URL. */
 export function HowItWorks({ showIntro = true }: Props) {
   return (
     <section id="how-it-works-home" className="section-pad bg-background">
@@ -28,7 +27,7 @@ export function HowItWorks({ showIntro = true }: Props) {
         {showIntro ? (
           <div className="reveal mx-auto max-w-3xl text-center">
             <h2 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-              נותנים לינק. {SITE_CONFIG.name} בונה את עצמה.
+              ההקמה מתחילה בשם העסק
             </h2>
             <p className="mt-4 text-base text-muted-foreground sm:text-lg">
               בלי ידע טכני. בלי פרויקט ארוך. הקמה מלווה.
