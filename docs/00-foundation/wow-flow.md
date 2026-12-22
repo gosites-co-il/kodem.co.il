@@ -1,6 +1,6 @@
 # Kodem - WOW Flow (First Hour Experience)
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Status:** Draft  
 **Location:** docs/00-foundation/wow-flow.md
 
@@ -17,6 +17,7 @@ The user must experience:
 - Immediate business understanding
 - Actionable insights
 - A clear recommended next step
+- Their own Agent answering from what Kodem learned
 
 No configuration-heavy onboarding is allowed.
 
@@ -36,6 +37,7 @@ Within 60 minutes, every new Workspace must have:
 2. 3–5 meaningful Insights
 3. 1 clear Recommended Action
 4. A visible "WOW moment" in the dashboard
+5. An Agent the owner can try, ready to answer once a Channel is connected
 
 ---
 
@@ -67,6 +69,10 @@ No other options.
 
 ## Goal
 Automatically understand the business with minimal user input.
+
+## Entry
+
+The visitor types the business name, or pastes a link. Kodem searches for the business online and the visitor picks the right Business Candidate.
 
 ## Primary Data Source
 
@@ -234,7 +240,7 @@ Shows potential improvement.
 
 Example:
 
-- Adding WhatsApp increases conversion
+- Customers who write are waiting, because no messaging Channel is connected
 
 ---
 
@@ -259,10 +265,10 @@ Convert insight into action.
 
 User is guided to ONE of:
 
-- Edit Digital Card (planned — the Digital Card module does not exist yet)
-- Add CTA
-- Connect WhatsApp
-- Improve contact flow
+- Connect WhatsApp (or another messaging Channel), so the Agent starts answering
+- Fill a knowledge gap that blocks the Agent, such as opening hours or prices
+- Add contact details
+- Try the Agent
 
 ---
 
@@ -321,6 +327,7 @@ The WOW moment occurs when:
 - At least one issue or opportunity is identified
 - A single clear recommendation is provided
 - The recommendation feels immediately actionable
+- The Agent answers a question about the business correctly
 
 ---
 
@@ -331,7 +338,7 @@ The WOW flow is successful if:
 - User understands value within 5 minutes
 - User believes system "understands their business"
 - User clicks or acts on at least one recommendation
-- User proceeds to connect more data sources
+- User connects a messaging Channel and the Agent answers its first customer
 
 ---
 

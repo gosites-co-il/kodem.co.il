@@ -11,7 +11,7 @@ Overview: [`../connections-and-channels.md`](../connections-and-channels.md).
 | `instagram` | [instagram.md](instagram.md) | available | Instagram |
 | `facebook_messenger` | [facebook-messenger.md](facebook-messenger.md) | available | Facebook |
 | `sms` | [sms.md](sms.md) | coming_soon | — |
-| `telegram` | [telegram.md](telegram.md) | coming_soon | — |
+| `telegram` | [telegram.md](telegram.md) | available | Telegram bot |
 | `phone` | [phone.md](phone.md) | coming_soon | — |
 | `web_chat` | [web-chat.md](web-chat.md) | coming_soon | Kodem |
 

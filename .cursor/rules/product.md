@@ -1,42 +1,40 @@
 # Kodem Product Definition
 
-Version: 1.0
+Version: 1.1
+
+The concept is defined in `docs/00-foundation/vision.md`. If this file disagrees with it, the vision wins.
 
 ---
 
 # Mission
 
-Kodem helps business owners understand their business, make better decisions, and continuously improve using AI.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads.
 
-The platform learns the business over time, builds a Business Knowledge Model (BKM), and transforms raw information into actionable insights and recommendations.
+It learns the business over time, builds a Business Knowledge Model (BKM), and uses it to answer correctly and to show the owner what to improve.
 
 ---
 
 # Vision
 
-Every business should have an AI Business Partner.
+Every small business should be able to answer every customer, right away and correctly.
 
-Not a chatbot.
+Not a generic chatbot.
 
 Not a reporting tool.
 
-Not another CRM.
+Not a stand-alone CRM.
 
-An intelligent system that understands the business and proactively helps it grow.
+An agent that understands the business, does the answering, and hands over to a person when it should.
 
 ---
 
 # Product Philosophy
 
-Kodem is not feature-driven.
-
-Kodem is knowledge-driven.
+The Agent is the product. Business Knowledge is what makes it good.
 
 Every action performed inside the platform should increase the platform's understanding of the business.
 
-Knowledge compounds over time.
-
-The longer a business uses Kodem, the smarter the platform becomes.
+The longer a business uses Kodem, the more customers the Agent can answer on its own.
 
 ---
 
@@ -72,7 +70,9 @@ Every engine consumes and enriches Business Knowledge.
 
 ## AI Assists, It Does Not Decide
 
-AI generates observations, insights and recommendations.
+AI generates observations, insights and recommendations, and the Agent answers customers from Business Knowledge.
+
+The Agent does not decide for the business: without a grounded answer it hands off to a person.
 
 Business rules always remain deterministic.
 
@@ -200,15 +200,22 @@ Examples:
 Core Modules
 
 - CRM
-- Digital Card
-
-Premium Modules
-
-- Marketing
-- Campaign Management
+- Conversations
+- Knowledge
 - Insights
-- Automation
+
+At launch
+
+- Automation (follow-ups)
 - Booking
+- Digital Card
+- AI content creation
+
+After launch
+
+- Ad measurement
+
+What exists today is listed in `docs/01-product/capabilities.md`.
 
 Modules never become the source of truth.
 
@@ -251,6 +258,8 @@ Current Engines:
 - Insight Engine
 - Recommendation Engine
 - Rule Engine
+- Agent Engine
+- Business Intelligence Engine
 
 Future engines can be added without changing the platform architecture.
 
@@ -266,8 +275,8 @@ The success of Kodem is NOT measured by:
 
 The success of Kodem is measured by:
 
-- Better business understanding
-- Better business decisions
+- Customers answered correctly without a handoff
+- Conversations that became leads
 - Better business outcomes
 
 ---
@@ -276,6 +285,6 @@ The success of Kodem is measured by:
 
 Whenever implementing a new feature ask:
 
-"Does this improve the platform's understanding of the business?"
+"Does this help the Agent answer, help the business sell, or show the owner what to do next?"
 
 If the answer is no, reconsider the implementation.

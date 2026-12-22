@@ -18,11 +18,9 @@ When architecture and implementation diverge, architecture must be reviewed befo
 
 # Vision
 
-Kodem is an AI-powered Business Operating System.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads. The concept is defined in [`../00-foundation/vision.md`](../00-foundation/vision.md).
 
-It helps businesses understand themselves, continuously improve, and make better decisions.
-
-Unlike traditional CRMs, dashboards or reporting systems, Kodem builds a continuously evolving understanding of each business.
+Unlike a generic bot or a traditional CRM, Kodem builds a continuously evolving understanding of each business, and the Agent answers from it.
 
 This understanding is represented by the Business Knowledge Model (BKM).
 
@@ -272,18 +270,12 @@ Modules provide business capabilities.
 
 Examples:
 
-Core
-
 - CRM
-- Digital Card
-
-Premium
-
-- Marketing
-- Campaigns
+- Conversations
+- Knowledge
 - Insights
-- Automation
-- Booking
+
+What exists and what is next: [`../01-product/capabilities.md`](../01-product/capabilities.md).
 
 Modules expose capabilities.
 
@@ -445,14 +437,14 @@ libs/
   events/         event bus + event type constants
   platform/       auth, identity, workspace, permissions, subscription, billing,
                   catalog, feature-flags, notifications, usage, audit,
-                  ai (AI Gateway), connections, channels, legal, legal-consent
+                  ai (AI Gateway), agent, connections, channels, legal, legal-consent
   workspace/
     bkm/          Business Knowledge Model mapping and prioritization
   modules/
     crm/          CRM (+ feature-leads, feature-contacts, feature-tasks, feature-boards)
     conversations/
   engines/        discovery, business-intelligence, insight, recommendation,
-                  rule, learning, pipeline, shared
+                  rule, learning, agent, pipeline, shared
   integrations/   external provider adapters and OAuth
   database/       Prisma schema, client and repositories
   design-system/  shadcn/ui components (also aliased as @kodem/shared/ui)

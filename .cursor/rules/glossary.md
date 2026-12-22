@@ -1,6 +1,6 @@
 # Kodem Glossary
 
-Version: 1.0
+Version: 1.1
 
 ---
 
@@ -11,6 +11,70 @@ This glossary defines the official language of the Kodem platform.
 All code, documentation, prompts, comments, pull requests and architectural discussions should use these terms consistently.
 
 Avoid introducing synonyms when an official term already exists.
+
+This is the only glossary. What Kodem is, is defined in `docs/00-foundation/vision.md`.
+
+---
+
+# Agent
+
+The AI agent that answers a business's customers in its Channels, on the business's behalf.
+
+The Agent answers only from the Business Knowledge Model. Without a grounded answer it performs a Handoff.
+
+In Hebrew: סוכן. Do not call it "bot" in product or docs.
+
+The Agent Engine decides the reply. The Agent is what the customer meets.
+
+---
+
+# Handoff
+
+Passing a conversation from the Agent to a person, because the Agent has no grounded answer, the customer asked for a person, or the message is not text.
+
+---
+
+# Conversation
+
+A thread of messages with one customer in one Channel, or a submission of the public lead form. A Conversation may open a Lead.
+
+---
+
+# Lead
+
+A person or organization that has expressed interest in the business.
+
+Leads come from Conversations, the public form, imports, or manual entry. A Lead may later become a Customer.
+
+---
+
+# Contact
+
+A person known by the business. A Contact may exist without becoming a Customer.
+
+---
+
+# Customer
+
+A Contact who has completed at least one successful business transaction.
+
+---
+
+# Company
+
+A business entity associated with one or more Leads, Contacts or Customers.
+
+---
+
+# Task
+
+A unit of work assigned to a Member. Created manually or automatically.
+
+---
+
+# Activity
+
+A meaningful interaction related to a business object, such as a call, a message, a meeting or a note.
 
 ---
 
@@ -181,6 +245,8 @@ Current engines:
 - Insight
 - Recommendation
 - Rule
+- Agent
+- Business Intelligence
 
 Future engines may be added.
 
@@ -198,17 +264,19 @@ Examples:
 
 CRM
 
-Digital Card
+Conversations
 
-Marketing
+Knowledge
 
 Insights
 
-Automation
-
-Booking
-
 Modules may be included in subscription plans or purchased separately.
+
+---
+
+# Digital Card
+
+The public digital identity page of a business. It belongs to a Workspace and can open Conversations and Leads. Planned for launch.
 
 ---
 
@@ -271,6 +339,34 @@ A possible explanation.
 Hypotheses require validation.
 
 They should never be presented as facts.
+
+---
+
+# Confidence
+
+How certain the platform is about an Observation, Hypothesis or Insight. It may change as more information arrives.
+
+---
+
+# Automation terms
+
+- **Trigger:** an occurrence that can start a Workflow
+- **Workflow:** a sequence of Actions that runs after a Trigger
+- **Action:** one step in a Workflow, such as creating a Task or sending a message
+
+These name a planned capability. See `docs/01-product/capabilities.md`.
+
+---
+
+# Metric
+
+A measurable business value, such as new Leads or response time. A **KPI** is a Metric measured against a goal.
+
+---
+
+# Dashboard
+
+The main Workspace screen: business understanding, Insights, the primary Recommendation and Agent activity.
 
 ---
 
@@ -391,10 +487,6 @@ Documents
 
 Videos
 
-Landing Pages
-
-Digital Card Assets
-
 ---
 
 # Subscription
@@ -416,13 +508,13 @@ A predefined subscription offering.
 
 Examples:
 
+Free
+
 Starter
 
+Growth
+
 Pro
-
-Business
-
-Enterprise
 
 ---
 

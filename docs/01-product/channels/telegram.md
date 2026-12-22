@@ -4,11 +4,12 @@
 |-------|--------|
 | **Type** | `telegram` |
 | **Name** | Telegram |
-| **Status** | coming_soon |
-| **Allowed providers** | — (none in catalog yet) |
+| **Status** | **available** |
+| **Allowed providers** | `telegram` |
 
-Telegram messaging. No Connection in catalog yet.
+Telegram messaging through the business's own bot. The Agent can answer here.
 
 ## Notes
 
-- Bot token Connection would back this Channel when prioritized.
+- Backed by the `telegram` Connection, which holds the bot token.
+- Inbound: `POST /api/channels/telegram/:connectionId/webhook`, protected by a per-bot secret.

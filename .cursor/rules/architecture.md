@@ -73,8 +73,7 @@ Modules are the execution layer of business capabilities.
 Examples:
 
 - CRM
-- Digital Card
-- Marketing
+- Conversations
 - Insights
 
 Modules:

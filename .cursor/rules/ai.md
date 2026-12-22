@@ -283,6 +283,6 @@ It does not define it.
 
 # Final Principle
 
-Kodem is not an AI product.
+Kodem's product is an AI agent, but the system does not depend on trusting AI.
 
-Kodem is a business intelligence system that uses AI as an enhancement layer.
+The Agent answers only from Business Knowledge, hands off when it has no grounded answer, and still works from the knowledge alone when no model is available.

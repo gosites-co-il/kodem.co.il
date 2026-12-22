@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Kodem is an engine-driven PLG business-intelligence SaaS (Hebrew/RTL UI) in an Nx 23 integrated monorepo. [AGENTS.md](AGENTS.md) holds the deployment runbook (Azure Container Apps, GitHub Environments, required variables/secrets, release tagging) — read it before touching `deploy/`, Dockerfiles or CI workflows; it is not repeated here.
+Kodem is an AI agent for small businesses: it learns the business, answers its customers in messaging channels, and turns conversations into leads (PLG SaaS, Hebrew/RTL UI, Nx 23 integrated monorepo). The concept is defined in [docs/00-foundation/vision.md](docs/00-foundation/vision.md); what exists today is in [docs/01-product/capabilities.md](docs/01-product/capabilities.md). [AGENTS.md](AGENTS.md) holds the deployment runbook (Azure Container Apps, GitHub Environments, required variables/secrets, release tagging) — read it before touching `deploy/`, Dockerfiles or CI workflows; it is not repeated here.
 
 ## Commands
 
@@ -49,10 +49,10 @@ app (Next.js) ──/api/* rewrite──▶ api (NestJS) ──emit──▶ Eve
 `tsconfig.base.json` `paths` is the source of truth for import aliases. Main groups:
 
 - `@kodem/contracts` — cross-cutting types and interfaces (engines, events, pipeline). `@kodem/events` — event bus + type constants.
-- `@kodem/platform/*` — auth, identity, workspace, permissions, subscription, billing, catalog, feature-flags, notifications, usage, audit, ai (AI Gateway), connections, channels, legal, legal/consent.
+- `@kodem/platform/*` — auth, identity, workspace, permissions, subscription, billing, catalog, feature-flags, notifications, usage, audit, ai (AI Gateway), agent (channel agent service), connections, channels, legal, legal/consent.
 - `@kodem/workspace/bkm` — Business Knowledge Model mapping/prioritization (`toInsight`, `toRecommendation`, `prioritize`).
 - `@kodem/modules/crm` (+ `crm/feature-leads|contacts|tasks|boards`), `@kodem/modules/conversations`.
-- `@kodem/engines/*` — discovery, insight, recommendation, rule, learning, business-intelligence, pipeline, shared.
+- `@kodem/engines/*` — discovery, insight, recommendation, rule, learning, agent, business-intelligence, pipeline, shared.
 - `@kodem/integrations`, `@kodem/database` (Prisma client + all repositories), `@kodem/shared/utils`.
 - `@kodem/design-system` — shadcn/ui components; `@kodem/shared/ui` is an alias to the same lib. Add components with `npx shadcn@latest add <name>` and export from the lib's `src/index.ts`. Inside this lib use **relative** imports between its own files.
 
@@ -86,5 +86,5 @@ The `.cursor/rules/*.md` files (architecture, nx, coding-standards, ai, glossary
 ## Other references
 
 - `DESIGN.md` — design tokens and visual system (brand colors, Assistant font, RTL). `PRODUCT.md` — audiences and product purpose.
-- `docs/00-foundation` (constitution, vision, wow-flow), `docs/01-product` (per-connection and per-channel specs), `docs/02-architecture` (engines, system).
+- `docs/00-foundation` (vision, constitution, wow-flow), `docs/01-product` (capabilities, per-connection and per-channel specs), `docs/02-architecture` (engines, system).
 - `deploy/azure/README.md` — full deploy runbook.

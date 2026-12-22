@@ -1,6 +1,6 @@
 # Kodem Platform
 
-Engine-driven PLG business intelligence — Nx integrated monorepo.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads. Nx integrated monorepo.
 
 Structure follows [`.cursor/rules/nx.md`](.cursor/rules/nx.md).
 
@@ -20,10 +20,10 @@ libs/contracts/      shared types and interfaces (events, engines, IDs)
 libs/events/         event bus + event type constants
 libs/platform/       auth, identity, workspace, permissions, subscription, billing, catalog,
                      feature-flags, notifications, usage, audit, ai (AI Gateway),
-                     connections, channels, legal, legal-consent
+                     agent, connections, channels, legal, legal-consent
 libs/workspace/      bkm (Business Knowledge Model)
 libs/modules/        crm (+ feature-leads, feature-contacts, feature-tasks, feature-boards), conversations
-libs/engines/        discovery, business-intelligence, insight, recommendation, rule, learning, pipeline, shared
+libs/engines/        discovery, business-intelligence, insight, recommendation, rule, learning, agent, pipeline, shared
 libs/integrations/   external provider adapters + OAuth
 libs/database/       prisma + repositories
 libs/design-system/  shadcn/ui components
@@ -47,6 +47,8 @@ CI=true npx nx dev marketing
 
 | Topic | Doc |
 |-------|-----|
+| Vision (what Kodem is) | [`docs/00-foundation/vision.md`](docs/00-foundation/vision.md) |
+| Capabilities (what exists today) | [`docs/01-product/capabilities.md`](docs/01-product/capabilities.md) |
 | Connections & Channels (overview) | [`docs/01-product/connections-and-channels.md`](docs/01-product/connections-and-channels.md) |
 | Per-connection docs | [`docs/01-product/connections/`](docs/01-product/connections/) |
 | Per-channel docs | [`docs/01-product/channels/`](docs/01-product/channels/) |

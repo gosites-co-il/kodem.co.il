@@ -1,18 +1,18 @@
 # Kodem Constitution
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Status:** Draft  
-**Source of Truth:** Product Principles + WOW Flow
+**Source of Truth:** [Vision](vision.md), then Product Principles + WOW Flow
 
 ---
 
 # 0. Core Identity
 
-Kodem is a system that continuously builds a live understanding of a business in order to recommend the highest-value next action.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads. See [`vision.md`](vision.md).
 
-Everything in the platform must serve this purpose.
+The live understanding of the business is what makes the Agent's answers right. Insights and recommendations exist to improve the Agent's answers and the business's sales.
 
-If a feature does not improve understanding, decision-making, or action — it does not belong in the system.
+A feature belongs in the system only if it passes the Feature Test in the vision: it helps the Agent answer more customers correctly, turns more conversations into leads and sales, or shows the owner what to do next to get there.
 
 ---
 
@@ -240,6 +240,17 @@ System must be able to answer:
 
 - Why this was generated
 - What data it used
+
+---
+
+## 7.4 The Agent
+
+The Agent replies to customers automatically, so it carries stricter rules:
+
+- It answers only from Business Knowledge. Without a grounded answer it hands off to a person
+- The owner can switch it off for the Workspace, a Channel or a conversation
+- A handoff or a new Lead notifies the owner
+- Every reply is recorded in the conversation and emits an Event
 
 ---
 

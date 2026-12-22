@@ -1,6 +1,6 @@
 # Kodem Architecture - Engines Model
 
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Status:** Draft  
 **Source of Truth:** Constitution + Product Principles
 
@@ -38,6 +38,7 @@ Every engine is an Nx library under `libs/engines/<name>` (alias `@kodem/engines
 | Business Intelligence | `libs/engines/business-intelligence` | Implemented: discovery + AI understanding → business report |
 | Insight | `libs/engines/insight` | v0: deterministic insights from the profile and event count |
 | Recommendation | `libs/engines/recommendation` | v0: one primary action + alternatives |
+| Agent | `libs/engines/agent` | Implemented: grounded customer replies, handoff, lead details |
 | Rule | `libs/engines/rule` | Stub |
 | Learning | `libs/engines/learning` | Stub |
 | Pipeline | `libs/engines/pipeline` | Orchestrates discovery → insight → recommendation for the worker |
@@ -108,6 +109,38 @@ Turns a discovery run into a business report used during workspace setup.
 ## Callers
 
 `libs/platform/workspace` (business intelligence / discovery services), reached from the API during setup.
+
+---
+
+# 2b. Agent Engine
+
+## Responsibility
+
+Answers a customer message from what Kodem knows about the business, says when it does not know, and picks up lead details. This is the engine customers meet.
+
+---
+
+## Flow
+
+1. An inbound message is stored and `message.received` is emitted.
+2. The worker calls `ChannelAgentService` (`libs/platform/agent`), which checks the owner's settings and the conversation status.
+3. The engine gets the business facts, the knowledge, recent history and the message, and returns a reply with its sources, or a handoff.
+4. The service sends the reply, records it, emits an Event, and creates or updates the Lead.
+
+Images, voice notes, files and conversations with too many replies in an hour go to a person.
+
+---
+
+## Callers
+
+- `libs/platform/agent`: customers in WhatsApp, Instagram, Messenger and Telegram, from the worker
+- `libs/platform/workspace` (`agent-try.service.ts`): the owner trying the Agent, from the API
+
+---
+
+## Key Principle
+
+> Grounded or handed off. The Agent never guesses.
 
 ---
 
@@ -386,7 +419,8 @@ To launch Kodem, only these are required:
 
 - Discovery Engine
 - Event system
-- Insight Engine (v0 rules + AI)
+- Agent Engine
+- Insight Engine (v0 rules)
 - Recommendation Engine (single action logic)
 
 Optional later:

@@ -20,10 +20,10 @@ contracts/      shared types and interfaces (events, engines, IDs)
 events/         event bus + event type constants
 platform/       auth, identity, workspace, permissions, subscription, billing, catalog,
                 feature-flags, notifications, usage, audit, ai (AI Gateway),
-                connections, channels, legal, legal-consent
+                agent, connections, channels, legal, legal-consent
 workspace/      bkm (Business Knowledge Model)
-modules/        crm (+ feature-leads/contacts/tasks/boards), conversations (digital-card etc. later)
-engines/        discovery, business-intelligence, insight, recommendation, rule, learning, pipeline, shared
+modules/        crm (+ feature-leads/contacts/tasks/boards), conversations
+engines/        discovery, business-intelligence, insight, recommendation, rule, learning, agent, pipeline, shared
 integrations/   external adapters + OAuth
 database/       prisma + repositories
 design-system/  shadcn/ui components (alias also `@kodem/shared/ui`)

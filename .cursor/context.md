@@ -18,15 +18,10 @@ It should be updated as the system evolves.
 
 # System Overview
 
-Kodem is an AI-powered Business Operating System.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads.
 
-It helps businesses:
-
-- Understand their operations
-- Manage customers (CRM)
-- Capture business knowledge
-- Generate insights
-- Improve decision-making using AI
+- Concept: `docs/00-foundation/vision.md`
+- What exists today: `docs/01-product/capabilities.md`
 
 ---
 
@@ -42,37 +37,11 @@ Modules → Events → Engines → Business Knowledge Model (BKM) → Insights
 
 # Current System State
 
-## Implemented Concepts
+Implemented: Workspace and setup, business discovery, Event store and worker, engine pipeline, AI Gateway, Agent in messaging Channels, conversations inbox, CRM, Connections, plans and usage limits.
 
-✔ Nx Monorepo structure defined  
-✔ Architecture layer defined  
-✔ AI integration rules defined  
-✔ Event-driven system model defined  
-✔ Module-based system design defined  
+Stubs: Rule Engine, Learning Engine.
 
----
-
-## Defined (Not Yet Implemented)
-
-⏳ Workspace implementation  
-⏳ CRM module  
-⏳ Digital Card module  
-⏳ Event system runtime implementation  
-⏳ Engine execution pipeline  
-⏳ Business Knowledge persistence layer  
-⏳ AI Gateway implementation  
-
----
-
-## Active Development Focus
-
-At this stage, development should prioritize:
-
-1. Workspace foundation
-2. Core Module structure (CRM + Digital Card)
-3. Event system implementation
-4. Basic BKM structure
-5. First Engine (Insight Engine V1)
+For the full status by capability, see `docs/01-product/capabilities.md`. Do not keep a second list here.
 
 ---
 
@@ -113,34 +82,18 @@ Never:
 
 ---
 
-# Current Milestone Mindset
-
-The system is currently in:
-
-> MVP Foundation Phase
-
-Meaning:
-
-- Focus is on core system loop
-- Not on scalability optimizations
-- Not on advanced AI features
-- Not on marketplace or extensibility
-
----
-
-# MVP Core Loop
-
-The first usable system must enable:
+# Core Loop
 
 ```
-User creates Workspace
-→ Adds business info
-→ System builds initial Business Knowledge
-→ CRM captures leads
-→ Events are generated
-→ Insight Engine produces value
-→ User sees improvement suggestions
+Visitor enters a business name
+→ Kodem learns the business, the owner confirms
+→ Owner tries the Agent and connects a Channel
+→ Agent answers customers, or hands off
+→ Leads open in the CRM
+→ Insights show what to improve, with one primary Recommendation
 ```
+
+Work that makes this loop more reliable comes before new surfaces.
 
 ---
 

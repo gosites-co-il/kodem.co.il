@@ -1,19 +1,20 @@
 # Kodem Product Principles
 
-Version: 1.0.0  
-Status: Draft
+Version: 1.1.0  
+Status: Draft  
+Concept: [`vision.md`](vision.md)
 
 ---
 
 # 1. Core Product Philosophy
 
-## 1.1 Decision-First Product
+## 1.1 Agent-First Product
 
-Kodem does not exist to display data.
+Kodem exists so that every customer gets a right answer and every opportunity becomes a lead.
 
-Kodem exists to help users make better business decisions.
+The Agent does the work. The owner sees what it did, steps in when needed, and gets one clear next step for improving it.
 
-Every feature MUST contribute to decision making, not reporting.
+Kodem does not exist to display data. Every feature MUST help the Agent answer, help the business sell, or help the owner decide what to do next.
 
 ---
 
@@ -55,6 +56,7 @@ New users MUST reach meaningful value within minutes of first login.
 
 "Value" means:
 
+- Seeing the Agent answer a customer question correctly
 - A useful insight
 - A meaningful recommendation
 - A clear understanding of their business state
@@ -281,3 +283,5 @@ AI is used to:
 AI is NOT the source of truth.
 
 All AI output MUST be grounded in real system data.
+
+When the Agent has no grounded answer, it hands off to a person. It never guesses.

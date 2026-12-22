@@ -8,54 +8,43 @@ web
 
 ## Users
 
-Primary audiences:
+- **Primary:** small businesses in Israel whose customers contact them by message (WhatsApp, Instagram, Messenger)
+- **Secondary:** agencies and account managers who handle leads for such businesses, one workspace per client
 
-- Small and medium-sized businesses (SMBs) that need a single place to manage leads, customers, and growth work
-- Marketing agencies that run client acquisition and retention workflows
-- Account managers who own day-to-day lead follow-up and client relationships
-
-Situation: teams juggle leads, outreach, and marketing performance across tools; they need operational CRM workflows first, then broader growth surfaces over time.
+Situation: the owner is busy doing the work. Replies come late or not at all, and customers go elsewhere.
 
 ## Product Purpose
 
-KODEM (Kodem) is a web platform for SMBs, agencies, and account managers to run customer acquisition and relationship work in one system.
+KODEM (Kodem) is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads.
 
-The product story spans:
+> Kodem הוא סוכן AI שמכיר את העסק שלך, עונה לכל לקוח בשמך, והופך שיחות ללידים.
 
-- CRM
-- Lead management
-- Automations
-- SEO and marketing analytics
-- Digital business card
-- Product catalog
+The concept is defined in [`docs/00-foundation/vision.md`](docs/00-foundation/vision.md). This file follows it.
 
-Success means users can capture and work leads reliably, keep relationships moving, and expand into marketing and presence surfaces without switching systems.
+Success means customers get a right answer in time, conversations become leads, and the owner knows the one next step that would improve both.
 
 ## Positioning
 
-KODEM is an integrated business growth workspace: CRM and lead management at the core, with automations, marketing analytics, digital business card, and product catalog as part of the same product surface — not a stand-alone single-feature tool.
+The agent is the product. Understanding the business is what sets it apart from a generic bot. CRM and the conversations inbox are where the owner sees the results and continues the work; insights show what to improve.
+
+Kodem is not a generic chatbot, a stand-alone CRM, a reporting tool or an all-in-one marketing suite.
 
 ## Operating Context
 
 - Hebrew-first, RTL web product (`apps/app` SaaS UI and `apps/marketing` public site)
 - Workspace-centric multi-user product with roles (owner, admin, member, viewer)
 - Monorepo: marketing site, SaaS app, API, and worker share one product and one design system
-- Typical flow: acquire lead → manage in CRM → follow up / automate → measure marketing performance → extend presence (digital card, catalog)
+- Typical flow: Kodem learns the business → the owner connects a channel → the agent answers customers → leads open in the CRM → insights show what to improve
 
 ## Capabilities and Constraints
 
-**Launching now (confirmed ship focus):**
+What exists today, what is next and what is outside the core is listed in one place: [`docs/01-product/capabilities.md`](docs/01-product/capabilities.md).
 
-- CRM
-- Integrations
-- Lead management
-
-**In the durable product story (not all launch-complete):**
-
-- Automations
-- SEO and marketing analytics
-- Digital business card
-- Product catalog
+- **Core:** agent in messaging channels, business understanding, conversations inbox, CRM and leads, insights, connections
+- **At launch:** follow-ups, appointment booking, digital card, AI content creation
+- **After launch:** ad measurement
+- **Phase two:** white label, AI sales training
+- **Outside the core:** product catalog, SEO, landing pages
 
 **Technical / product facts from the codebase (preserve):**
 
@@ -69,7 +58,8 @@ KODEM is an integrated business growth workspace: CRM and lead management at the
 **Undecided / open:**
 
 - Exact English-market priority (product UI and marketing are Hebrew-first today)
-- Which non-launch modules ship next and in what order beyond the launch trio
+- The order in which the launch capabilities are built
+- How the price list presents what it includes but will not be ready at launch (see `capabilities.md`)
 
 ## Brand Commitments
 
@@ -87,8 +77,8 @@ KODEM is an integrated business growth workspace: CRM and lead management at the
 
 ## Product Principles
 
-1. **Ship the operating core first** — CRM, lead management, and integrations must be truthful and usable before adjacent growth surfaces.
-2. **One workspace, many growth surfaces** — CRM, automations, analytics, digital card, and catalog belong to one product story, not separate brands.
+1. **The agent comes first** — a right answer to a customer is worth more than another screen.
+2. **Everything serves the conversation** — CRM, insights and connections exist to answer customers and turn conversations into leads and sales, not as separate products.
 3. **Shared design system across apps** — marketing and SaaS share visual and interaction language; avoid one-off UI worlds per app.
 4. **Do not invent proof** — no fake testimonials, metrics, screenshots, or “available now” claims for unshipped modules.
 5. **Hebrew-first, RTL-correct** — copy and layout must work for Israeli SMB and agency users before assuming EN parity.

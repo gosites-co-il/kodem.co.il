@@ -9,7 +9,7 @@ Workspace integrations for external providers (**Connections**) and customer com
 | **Connections** | [`connections/README.md`](connections/README.md) |
 | **Channels** | [`channels/README.md`](channels/README.md) |
 
-**Available:** [Sheets](connections/google-sheets.md), [Analytics](connections/google-analytics.md), [Business Profile](connections/google-business.md), [Workspace](connections/google-workspace.md) + [Email](channels/email.md); [Facebook](connections/facebook.md), [Instagram](connections/instagram.md), [WhatsApp](connections/whatsapp.md) + matching channels.
+**Available:** [Sheets](connections/google-sheets.md), [Analytics](connections/google-analytics.md), [Business Profile](connections/google-business.md), [Workspace](connections/google-workspace.md) + [Email](channels/email.md); [Facebook](connections/facebook.md), [Instagram](connections/instagram.md), [WhatsApp](connections/whatsapp.md) + matching channels; Telegram bot + [Telegram](channels/telegram.md).
 
 **Later:** [Google Ads](connections/google-ads.md) (developer token).
 

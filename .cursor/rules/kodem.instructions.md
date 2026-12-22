@@ -9,13 +9,14 @@
 
 You are working inside the Kodem Nx monorepo.
 
-Kodem is a PLG AI business intelligence system that helps businesses understand what is happening and what they should do next.
+Kodem is an AI agent that knows the business, answers every customer on its behalf, and turns conversations into leads. It is a PLG product. The concept is defined in `docs/00-foundation/vision.md`.
 
 Core concepts:
 - Workspace-based system
 - Event-driven architecture
 - Engines-based intelligence system
 - Business Knowledge accumulation
+- Understand → Answer → Capture → Improve flow
 - Insight → Recommendation → Action flow
 - WOW-first user experience
 
@@ -24,12 +25,13 @@ Core concepts:
 # 1. Core Product Identity
 
 Kodem is NOT:
-- Not a CRM system
+- Not a generic chatbot
+- Not a stand-alone CRM
 - Not a dashboard system
 - Not a reporting tool
 
 Kodem IS:
-> A system that understands a business and tells the user what to do next.
+> An agent that understands a business, answers its customers, and tells the owner what to do next.
 
 Every implementation must support this identity.
 
@@ -79,6 +81,8 @@ Engines are the heart of Kodem.
 - recommendation
 - rule
 - learning
+- agent
+- business-intelligence
 
 Rules:
 - Must be stateless or minimally stateful
