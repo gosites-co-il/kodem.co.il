@@ -201,7 +201,10 @@ export class PrismaEventStore implements EventStore {
 
   async findPending(limit = 10): Promise<KodemEvent[]> {
     const rows = await this.db.event.findMany({
-      where: { status: 'pending' },
+      where: {
+        status: 'pending',
+        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+      },
       orderBy: { occurredAt: 'asc' },
       take: limit,
     });
@@ -226,6 +229,13 @@ export class PrismaEventStore implements EventStore {
     await this.db.event.update({
       where: { id },
       data: { status: 'failed', error, processedAt: new Date() },
+    });
+  }
+
+  async scheduleRetry(id: string, error: string, at: Date): Promise<void> {
+    await this.db.event.update({
+      where: { id },
+      data: { status: 'pending', error, nextAttemptAt: at, failedAttempts: { increment: 1 } },
     });
   }
 

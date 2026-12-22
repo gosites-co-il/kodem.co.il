@@ -73,16 +73,29 @@ export class EventProcessorService implements OnModuleInit {
     }
   }
 
-  /** The channel agent answers a new customer message (when it is on). */
+  /** The channel agent answers a new customer message (when it is on), and settles the event. */
   private async answerInbound(event: KodemEvent): Promise<void> {
     const conversationId = payloadString(event.payload, 'conversationId');
     const messageId = payloadString(event.payload, 'messageId');
-    if (!conversationId || !messageId) return;
-    const outcome = await this.channelAgent.handleInbound({
-      workspaceId: event.workspaceId,
-      conversationId,
-      messageId,
-    });
+    if (!conversationId || !messageId) {
+      await this.eventStore.markCompleted(event.id);
+      return;
+    }
+    const outcome = await this.channelAgent.processInbound(
+      { workspaceId: event.workspaceId, conversationId, messageId },
+      event.failedAttempts ?? 0,
+    );
+    if (outcome.status === 'retry') {
+      await this.eventStore.scheduleRetry(event.id, outcome.error, new Date(Date.now() + outcome.delayMs));
+      this.logger.warn(`Reply in ${conversationId} failed, retrying in ${outcome.delayMs / 1000}s: ${outcome.error}`);
+      return;
+    }
+    if (outcome.status === 'failed') {
+      await this.eventStore.markFailed(event.id, outcome.error);
+      this.logger.error(`Reply in ${conversationId} failed: ${outcome.error}`);
+      return;
+    }
+    await this.eventStore.markCompleted(event.id);
     if (outcome.status === 'replied') {
       this.logger.log(
         `Agent replied in ${conversationId} (handoff=${outcome.handoff}, grounded=${outcome.grounded})`,
@@ -110,7 +123,6 @@ export class EventProcessorService implements OnModuleInit {
 
       if (event.type === EVENT_TYPES.MESSAGE_RECEIVED) {
         await this.answerInbound(event);
-        await this.eventStore.markCompleted(event.id);
         return;
       }
 

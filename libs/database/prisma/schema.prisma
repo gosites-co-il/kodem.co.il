@@ -293,14 +293,18 @@ model AuditEvent {
 }
 
 model Event {
-  id          String    @id
-  type        String
-  workspaceId String
-  payload     String
-  status      String    @default("pending")
-  error       String?
-  occurredAt  DateTime  @default(now())
-  processedAt DateTime?
+  id             String    @id
+  type           String
+  workspaceId    String
+  payload        String
+  status         String    @default("pending")
+  error          String?
+  occurredAt     DateTime  @default(now())
+  processedAt    DateTime?
+  /// Failed tries that were put back in the queue.
+  failedAttempts Int       @default(0)
+  /// A retry is not picked up before this time.
+  nextAttemptAt  DateTime?
 
   workspace Workspace @relation(fields: [workspaceId], references: [id])
 

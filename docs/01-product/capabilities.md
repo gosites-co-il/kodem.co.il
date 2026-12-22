@@ -21,7 +21,7 @@ Concept: [`vision.md`](../00-foundation/vision.md).
 | Capability | Notes |
 |------------|-------|
 | Business discovery | By business name or link; the owner confirms and edits |
-| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture |
+| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed |
 | Agent controls | On/off per Workspace, Channel and conversation; custom handoff message |
 | Try your Agent | Chat with the Agent before connecting a Channel |
 | Conversations inbox | All channels, plus a public lead form (`/f/<slug>`) |

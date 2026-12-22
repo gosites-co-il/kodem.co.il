@@ -127,6 +127,8 @@ Answers a customer message from what Kodem knows about the business, says when i
 3. The engine gets the business facts, the knowledge, recent history and the message, and returns a reply with its sources, or a handoff.
 4. The service sends the reply, records it, emits an Event, and creates or updates the Lead.
 
+If a reply cannot be sent, the worker tries again after 10 seconds, 1 minute and 5 minutes (`REPLY_RETRY_DELAYS_MS`). When the last retry fails, the owner gets an email and `message.failed` is emitted. A reply that was delivered but could not be saved is never sent again, and a retry stops if a person answered in the meantime.
+
 Images, voice notes, files and conversations with too many replies in an hour go to a person.
 
 ---

@@ -49,6 +49,8 @@ export interface KodemEvent<TPayload = Record<string, unknown>> {
   readonly occurredAt: Date;
   readonly immutable: true;
   status?: EventStatus;
+  /** How many times processing failed and was put back for a retry. */
+  failedAttempts?: number;
 }
 
 export interface CreateEventInput<
@@ -77,5 +79,7 @@ export interface EventStore {
   markProcessing(id: string): Promise<void>;
   markCompleted(id: string): Promise<void>;
   markFailed(id: string, error: string): Promise<void>;
+  /** Put the event back in the queue, not to be picked up before `at`. */
+  scheduleRetry(id: string, error: string, at: Date): Promise<void>;
   findByWorkspace(workspaceId: string): Promise<KodemEvent[]>;
 }

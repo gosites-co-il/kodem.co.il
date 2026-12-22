@@ -30,6 +30,12 @@ import { agentBusinessFacts } from './business-facts';
 /** Most agent replies in one conversation per hour; beyond it a human takes over. */
 export const AGENT_MAX_REPLIES_PER_HOUR = 20;
 
+/** Wait before each retry of a reply that could not be sent. After the last one the owner is told. */
+export const REPLY_RETRY_DELAYS_MS: readonly number[] = [10_000, 60_000, 300_000];
+
+/** The customer already got the reply; only the bookkeeping failed. Must not be retried. */
+class AfterSendError extends Error {}
+
 export type AgentSender = (
   workspaceId: WorkspaceId,
   channel: AgentChannel,
@@ -40,6 +46,12 @@ export type AgentSender = (
 export type ChannelAgentOutcome =
   | { status: 'skipped'; reason: AgentGateReason | 'not_found' | 'not_inbound' | 'superseded' | 'already_replied' }
   | { status: 'replied'; handoff: boolean; grounded: boolean; messageId: string; leadCreated: boolean };
+
+/** What the worker should do with the event after one attempt to answer. */
+export type InboundAttemptOutcome =
+  | ChannelAgentOutcome
+  | { status: 'retry'; delayMs: number; error: string }
+  | { status: 'failed'; error: string };
 
 export interface InboundMessageRef {
   workspaceId: WorkspaceId;
@@ -118,6 +130,24 @@ export class ChannelAgentService {
     this.deps = { ...defaultDeps(), ...deps };
   }
 
+  /**
+   * One attempt to answer, given how many already failed. A failure before the
+   * customer got the reply is retried later; after the last retry the owner is
+   * told, so a customer is never left waiting silently.
+   */
+  async processInbound(ref: InboundMessageRef, failedAttempts: number): Promise<InboundAttemptOutcome> {
+    try {
+      return await this.handleInbound(ref);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : 'Unknown error';
+      if (err instanceof AfterSendError) return { status: 'failed', error };
+      const delayMs = REPLY_RETRY_DELAYS_MS[failedAttempts];
+      if (delayMs !== undefined) return { status: 'retry', delayMs, error };
+      await this.reportUnanswered(ref, error);
+      return { status: 'failed', error };
+    }
+  }
+
   async handleInbound(ref: InboundMessageRef): Promise<ChannelAgentOutcome> {
     const { workspaceId, conversationId, messageId } = ref;
     const d = this.deps;
@@ -131,6 +161,12 @@ export class ChannelAgentService {
     // Several quick messages: answer once, to the latest one.
     const newerInbound = thread.messages.slice(index + 1).some((m) => m.direction === 'inbound');
     if (newerInbound) return { status: 'skipped', reason: 'superseded' };
+
+    // A person answered in the meantime (possible while a retry waits).
+    const personReplied = thread.messages
+      .slice(index + 1)
+      .some((m) => m.direction === 'outbound' && m.metadata['author'] !== 'agent');
+    if (personReplied) return { status: 'skipped', reason: 'already_replied' };
 
     const settings = await d.settings.find(workspaceId);
     const gate = agentGate({
@@ -157,9 +193,29 @@ export class ChannelAgentService {
     const sent = await d.send(workspaceId, channel, to, result.reply);
     if (!sent.success) throw new Error(sent.message ?? 'Agent reply could not be sent');
 
+    try {
+      return await this.recordReply(ref, channel, to, message.body, result, sent.messageId, Boolean(thread.conversation.leadId));
+    } catch (err) {
+      throw new AfterSendError(err instanceof Error ? err.message : 'Recording the reply failed');
+    }
+  }
+
+  /** Everything that follows a delivered reply: save it, emit, open the lead, tell the owner. */
+  private async recordReply(
+    ref: InboundMessageRef,
+    channel: AgentChannel,
+    to: string,
+    customerText: string,
+    result: AgentTurnResult,
+    externalMessageId: string | undefined,
+    hasLead: boolean,
+  ): Promise<ChannelAgentOutcome> {
+    const { workspaceId, conversationId, messageId } = ref;
+    const d = this.deps;
+
     const replyId = await d.threads.appendAgentReply(workspaceId, conversationId, {
       body: result.reply,
-      externalMessageId: sent.messageId,
+      externalMessageId,
       metadata: {
         replyTo: messageId,
         grounded: result.grounded,
@@ -170,7 +226,6 @@ export class ChannelAgentService {
       },
     });
     if (result.handoff) await d.threads.setStatus(workspaceId, conversationId, 'handoff');
-
 
     await d.emit({
       type: EVENT_TYPES.MESSAGE_SENT,
@@ -185,11 +240,43 @@ export class ChannelAgentService {
       },
     });
 
-    const leadCreated = await this.captureLead(ref, channel, to, result, Boolean(thread.conversation.leadId));
+    const leadCreated = await this.captureLead(ref, channel, to, result, hasLead);
     // The new-lead email already says a person is needed.
-    if (result.handoff && !leadCreated) await this.notifyHandoff(ref, channel, message.body);
+    if (result.handoff && !leadCreated) await this.notifyHandoff(ref, channel, customerText);
 
     return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId, leadCreated };
+  }
+
+  /** All retries failed: tell the owner and record it. Each part is best effort. */
+  private async reportUnanswered(ref: InboundMessageRef, error: string): Promise<void> {
+    const { workspaceId, conversationId, messageId } = ref;
+    const d = this.deps;
+    const thread = await d.threads.loadThread(workspaceId, conversationId).catch(() => null);
+    const channel = thread?.conversation.channel;
+    const customerText = thread?.messages.find((m) => m.id === messageId)?.body ?? '';
+    try {
+      const to = await d.leads.ownerEmail(workspaceId);
+      if (to) {
+        await d.notify({
+          type: 'system.notification',
+          to,
+          subject: 'לקוח לא קיבל תשובה: השליחה נכשלה',
+          workspaceId,
+          data: { channel, conversationId, message: customerText.slice(0, 300) },
+        });
+      }
+    } catch (err) {
+      console.error('[agent] unanswered-customer notification failed', err);
+    }
+    try {
+      await d.emit({
+        type: EVENT_TYPES.MESSAGE_FAILED,
+        workspaceId,
+        payload: { conversationId, replyTo: messageId, channel, author: 'agent', error },
+      });
+    } catch (err) {
+      console.error('[agent] message.failed emit failed', err);
+    }
   }
 
   /** Tell the owner a customer is waiting for a person. Best effort. */

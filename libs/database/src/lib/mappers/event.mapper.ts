@@ -7,6 +7,7 @@ export function mapEventRowToDomain(row: {
   payload: string;
   status: string;
   occurredAt: Date;
+  failedAttempts: number;
 }): KodemEvent {
   return {
     id: row.id as KodemEvent['id'],
@@ -16,6 +17,7 @@ export function mapEventRowToDomain(row: {
     occurredAt: row.occurredAt,
     immutable: true as const,
     status: row.status as KodemEvent['status'],
+    failedAttempts: row.failedAttempts,
   };
 }
 
