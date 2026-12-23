@@ -105,7 +105,8 @@ export function buildProfileDraftFromReport(
   return draft;
 }
 
-export function reportFromDraft(draft: BusinessReportDraft): BusinessReport {
+/** The draft comes back from the client, so the workspace it names is never trusted. */
+export function reportFromDraft(workspaceId: WorkspaceId, draft: BusinessReportDraft): BusinessReport {
   const { status: _status, fieldApprovals: _approvals, ...report } = draft;
-  return report;
+  return { ...report, workspaceId };
 }

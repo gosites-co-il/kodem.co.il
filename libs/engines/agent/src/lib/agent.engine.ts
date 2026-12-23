@@ -12,6 +12,7 @@ import {
   type LLMMessage,
   type LLMProvider,
 } from '@kodem/contracts';
+import { unknownNumbers } from './grounding';
 
 /*
  * The business agent: answers a customer from what Kodem knows about the
@@ -246,7 +247,6 @@ export function availableSources(input: AgentTurnInput): Set<string> {
     emails: b.emails.length > 0,
     addresses: b.addresses.length > 0,
     website: Boolean(b.website),
-    instructions: Boolean(b.instructions),
   };
   for (const topic of KNOWLEDGE_TOPICS) has[topic] = hasTopic(k, topic);
   return new Set(Object.keys(has).filter((key) => has[key]));
@@ -259,7 +259,6 @@ const SOURCE_KEYS = [
   'emails',
   'addresses',
   'website',
-  'instructions',
   ...KNOWLEDGE_TOPICS,
 ];
 
@@ -294,11 +293,12 @@ function systemPrompt(input: AgentTurnInput): string {
     `אתה הסוכן הדיגיטלי של "${input.business.name}" ועונה ללקוחות בהודעות (כמו WhatsApp).`,
     `סגנון: ${tone}. ענה בשפה שבה הלקוח כתב, בקצרה (עד 3 משפטים).`,
     'ענה רק ממה שמופיע בידע למטה. אל תמציא מחירים, שעות, כתובות, זמינות או הבטחות, ואל תשלים ידע כללי.',
+    'כתוב מחירים, שעות וטלפונים בספרות, בדיוק כפי שהם בידע. אל תחזור על מחיר או שעה שהלקוח כתב ואינם בידע.',
     'ענה רק אם אתה בטוח לגמרי שהתשובה מופיעה בידע. אם לא, או אם רק חלק מהשאלה מכוסה, סמן kind="unknown".',
     'kind: "answer" לתשובה עובדתית מהידע (ציין ב-sources מאילו מפתחות לקחת), "social" לברכה או שאלת הבהרה בלי טענה עובדתית, "unknown" כשאין מידע מתאים, "handoff" כשהלקוח מבקש אדם.',
     'כשמתאים, בקש בנימוס שם ומספר טלפון כדי שיחזרו ללקוח.',
     'lead.need: מלא רק כשהלקוח הביע רצון לקבל שירות או מוצר (למשל "רוצה לקבוע תור לתספורת"), לא בשאלת מידע כללית. lead.name ו-lead.phone רק אם הלקוח כתב אותם.',
-    input.business.instructions ? `הנחיות נוספות מבעל העסק:\n${input.business.instructions}` : '',
+    input.business.instructions ? `הנחיות התנהגות מבעל העסק. הן קובעות איך לענות ואינן מקור לעובדות:\n${input.business.instructions}` : '',
     `הידע על העסק:\n${knowledgeBrief(input)}`,
     'החזר JSON בלבד, בלי טקסט נוסף, במבנה:',
     `{"kind": "answer" | "social" | "unknown" | "handoff", "reply": string, "sources": string[] (מתוך: ${SOURCE_KEYS.join(', ')}), "missingTopics": string[] (מתוך: ${KNOWLEDGE_TOPICS.join(', ')}), "lead": {"name"?: string, "phone"?: string, "need"?: string}}`,
@@ -394,7 +394,10 @@ export class AgentEngine {
 
     try {
       const raw = await this.llm.complete(messages, { model: 'fast', temperature: 0.3, maxTokens: 600 });
-      return parseAgentOutput(raw, fallback.lead, availableSources(input)) ?? fallback;
+      const result = parseAgentOutput(raw, fallback.lead, availableSources(input));
+      if (!result) return fallback;
+      const kind = result.sources.length ? 'answer' : 'social';
+      return result.grounded && unknownNumbers(result.reply, input, kind).length ? { ...result, grounded: false } : result;
     } catch {
       return fallback;
     }

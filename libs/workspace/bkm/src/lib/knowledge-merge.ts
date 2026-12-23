@@ -71,7 +71,7 @@ const priceKey = (value: PriceItem) => normalizeKey(value.item);
 const faqKey = (value: FaqItem) => normalizeKey(value.question);
 const policyKey = (value: PolicyItem) => `${value.kind}:${normalizeKey(value.text)}`;
 
-export const KNOWLEDGE_SINGLES = ['openingHours', 'priceRange', 'targetAudience', 'tone'] as const;
+export const KNOWLEDGE_SINGLES = ['openingHours', 'priceRange', 'targetAudience', 'tone', 'instructions'] as const;
 export const KNOWLEDGE_LISTS = [
   'serviceAreas',
   'pricing',
@@ -142,6 +142,7 @@ export function mergeKnowledge(
   const priceRange = pick(current.priceRange, incoming.priceRange);
   const targetAudience = pick(current.targetAudience, incoming.targetAudience);
   const tone = pick(current.tone, incoming.tone);
+  const instructions = pick(current.instructions, incoming.instructions);
 
   const merged: BusinessKnowledge = {
     version: 1,
@@ -155,6 +156,7 @@ export function mergeKnowledge(
     advantages: mergeList(current.advantages, incoming.advantages, stringKey),
     ...(tone ? { tone } : {}),
     paymentMethods: mergeList(current.paymentMethods, incoming.paymentMethods, stringKey),
+    ...(instructions ? { instructions } : {}),
     leadFields: current.leadFields,
   };
   const present = knowledgeKeys(merged);

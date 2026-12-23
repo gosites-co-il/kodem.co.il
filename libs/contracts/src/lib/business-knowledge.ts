@@ -155,6 +155,8 @@ export interface BusinessKnowledge {
   /** How the agent should sound, e.g. "חם ואישי, בגוף ראשון רבים". */
   tone?: KnowledgeValue<string>;
   paymentMethods: KnowledgeValue<string>[];
+  /** How the agent should behave. Never a source of facts, and used only once the owner approved it. */
+  instructions?: KnowledgeValue<string>;
   leadFields: LeadFieldSpec[];
   /** Keys of items the owner removed or renamed. Discovery and syncs do not bring them back. */
   removed?: string[];
@@ -306,6 +308,7 @@ export function parseBusinessKnowledge(raw: unknown): BusinessKnowledge {
   const priceRange = parseKnowledgeValue(raw['priceRange'], parseString);
   const targetAudience = parseKnowledgeValue(raw['targetAudience'], parseString);
   const tone = parseKnowledgeValue(raw['tone'], parseString);
+  const instructions = parseKnowledgeValue(raw['instructions'], parseString);
   const removed = Array.isArray(raw['removed'])
     ? raw['removed'].filter((key): key is string => typeof key === 'string' && key !== '')
     : [];
@@ -321,6 +324,7 @@ export function parseBusinessKnowledge(raw: unknown): BusinessKnowledge {
     advantages: parseList(raw['advantages'], parseString),
     ...(tone ? { tone } : {}),
     paymentMethods: parseList(raw['paymentMethods'], parseString),
+    ...(instructions ? { instructions } : {}),
     leadFields: parseLeadFields(raw['leadFields']),
     ...(removed.length ? { removed } : {}),
   };

@@ -14,12 +14,15 @@ import type {
 import {
   ANSWERABLE_TOPICS,
   answerGap,
+  approvedKnowledge,
+  confirmKnowledge,
   confirmValue,
   formatPrice,
   knowledgeCoverage,
   knowledgeGaps,
   ownerValue,
   parsePriceText,
+  pendingKnowledge,
 } from '@kodem/workspace/bkm';
 import { Input } from '@kodem/design-system/components/ui/input';
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
@@ -70,6 +73,19 @@ const MAX_GAP_QUESTIONS = 4;
  */
 type KnowledgeMode = 'review' | 'edit' | 'view';
 const ModeContext = createContext<KnowledgeMode>('review');
+
+function ApproveAllButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-md px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-muted disabled:opacity-50"
+    >
+      אישור הכול
+    </button>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Item row: value + source + confirm / edit / remove
@@ -285,18 +301,27 @@ function Section({
   children,
   empty,
   add,
+  onApproveAll,
+  disabled,
 }: {
   title: string;
   children: ReactNode;
   empty?: boolean;
   /** Shown only in edit mode, where empty sections stay visible. */
   add?: ReactNode;
+  /** Set while something in the section waits for approval. */
+  onApproveAll?: () => void;
+  disabled?: boolean;
 }) {
-  const canAdd = useContext(ModeContext) === 'edit' && Boolean(add);
+  const mode = useContext(ModeContext);
+  const canAdd = mode === 'edit' && Boolean(add);
   if (empty && !canAdd) return null;
   return (
     <section className="space-y-1 rounded-xl border bg-card p-3">
-      <h3 className="px-1 text-xs font-semibold text-muted-foreground">{title}</h3>
+      <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+        <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
+        {onApproveAll && mode !== 'view' ? <ApproveAllButton onClick={onApproveAll} disabled={disabled} /> : null}
+      </div>
       {empty ? null : <ul className="divide-y divide-border/60">{children}</ul>}
       {canAdd ? <div className="flex flex-wrap gap-1">{add}</div> : null}
     </section>
@@ -325,6 +350,10 @@ interface KnowledgeReviewProps {
   knowledge: BusinessKnowledge;
   onChange: (next: BusinessKnowledge) => void;
   disabled?: boolean;
+  /** Facts shown elsewhere on the page that also wait for approval. */
+  otherPending?: number;
+  /** Approve everything on the page. By default, everything here. */
+  onApproveAll?: () => void;
 }
 
 export function KnowledgeReview({ mode = 'review', ...props }: KnowledgeReviewProps & { mode?: KnowledgeMode }) {
@@ -335,9 +364,9 @@ export function KnowledgeReview({ mode = 'review', ...props }: KnowledgeReviewPr
   );
 }
 
-function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewProps) {
+function KnowledgeSections({ knowledge, onChange, disabled, otherPending = 0, onApproveAll }: KnowledgeReviewProps) {
   const mode = useContext(ModeContext);
-  const coverage = Math.round(knowledgeCoverage(knowledge) * 100);
+  const coverage = Math.round(knowledgeCoverage(approvedKnowledge(knowledge)) * 100);
   const gaps = useMemo(
     () =>
       knowledgeGaps(knowledge)
@@ -345,6 +374,19 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
         .slice(0, mode === 'edit' ? undefined : MAX_GAP_QUESTIONS),
     [knowledge, mode],
   );
+
+  const pending = pendingKnowledge(knowledge);
+  const pendingCount = pending.length + otherPending;
+
+  function approve(ids: string[]) {
+    onChange(confirmKnowledge(knowledge, ids));
+  }
+
+  /** "Approve all" for one section, only while something in it waits. */
+  function approveTopics(...topics: string[]) {
+    const ids = pending.filter((fact) => topics.includes(fact.topic)).map((fact) => fact.id);
+    return ids.length ? () => approve(ids) : undefined;
+  }
 
   function setList<K extends ListKey>(key: K, list: BusinessKnowledge[K]) {
     onChange({ ...knowledge, [key]: list });
@@ -403,10 +445,28 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
               ? 'כל שינוי נשמר מיד, והסוכן משתמש בו כבר בתשובה הבאה.'
               : 'אשרו מה שנכון, תקנו מה שלא, וענו על השאלות למטה כדי שהסוכן ידע יותר.'}
         </p>
+        {pendingCount > 0 && mode !== 'view' ? (
+          <div className="flex flex-col gap-2 border-t pt-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm">
+              {pendingCount === 1 ? 'פרט אחד מחכה לאישור שלכם.' : `${pendingCount} פרטים מחכים לאישור שלכם.`}{' '}
+              <span className="text-muted-foreground">כדאי לבדוק לפני שהסוכן עונה על סמך זה ללקוחות.</span>
+            </p>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onApproveAll ?? (() => approve(pending.map((fact) => fact.id)))}
+              className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              אישור כל הפרטים
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <Section
         title="מתי ואיפה"
+        disabled={disabled}
+        onApproveAll={approveTopics('openingHours', 'serviceAreas')}
         empty={!hasWhenWhere}
         add={addString('serviceAreas', 'הוספת אזור שירות', 'אזור שירות')}
       >
@@ -430,6 +490,8 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
 
       <Section
         title="מה אתם מוכרים ובכמה"
+        disabled={disabled}
+        onApproveAll={approveTopics('pricing', 'paymentMethods')}
         empty={!hasOffer}
         add={
           <>
@@ -506,6 +568,8 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
 
       <Section
         title="שאלות נפוצות"
+        disabled={disabled}
+        onApproveAll={approveTopics('faqs')}
         empty={knowledge.faqs.length === 0}
         add={
           <AddItem
@@ -545,6 +609,8 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
 
       <Section
         title="מדיניות"
+        disabled={disabled}
+        onApproveAll={approveTopics('policies')}
         empty={knowledge.policies.length === 0}
         add={
           <AddItem
@@ -580,6 +646,8 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
 
       <Section
         title="למי אתם מדברים ואיך"
+        disabled={disabled}
+        onApproveAll={approveTopics('targetAudience', 'advantages', 'tone')}
         empty={!hasVoice}
         add={addString('advantages', 'הוספת יתרון', 'יתרון')}
       >
@@ -615,6 +683,10 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
         ) : null}
       </Section>
 
+      {mode === 'review' ? null : (
+        <InstructionsSection knowledge={knowledge} onChange={onChange} disabled={disabled} />
+      )}
+
       {gaps.length > 0 && mode !== 'view' ? (
         <GapQuestions
           gaps={gaps}
@@ -623,6 +695,48 @@ function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewPro
         />
       ) : null}
     </div>
+  );
+}
+
+/** How the agent behaves. Kept apart from the facts, and approved on its own. */
+function InstructionsSection({ knowledge, onChange, disabled }: KnowledgeReviewProps) {
+  const instructions = knowledge.instructions;
+  const save = (text: string | undefined) => {
+    if (text?.trim()) onChange({ ...knowledge, instructions: ownerValue(text.trim()) });
+  };
+  return (
+    <Section
+      title="איך הסוכן מתנהג"
+      empty={!instructions}
+      add={
+        instructions ? undefined : (
+          <AddItem
+            label="הוספת הנחיות"
+            disabled={disabled}
+            fields={[{ key: 'value', label: 'למשל: לפנות בגוף ראשון רבים ולהציע תמיד לקבוע שיחה', multiline: true }]}
+            onAdd={(v) => save(v['value'])}
+          />
+        )
+      }
+    >
+      {instructions ? (
+        <ItemRow
+          meta={instructions}
+          disabled={disabled}
+          fields={[{ key: 'value', label: 'הנחיות', value: instructions.value, multiline: true }]}
+          onConfirm={() => onChange({ ...knowledge, instructions: confirmValue(instructions) })}
+          onSave={(v) => save(v['value'])}
+          onRemove={() => onChange({ ...knowledge, instructions: undefined })}
+        >
+          <p className="mb-1 text-xs text-muted-foreground">
+            {instructions.verified
+              ? 'הנחיות לשיחה בלבד. מחירים, שעות ופרטים הסוכן לוקח מהסעיפים למעלה.'
+              : 'הצעה שנכתבה אוטומטית. הסוכן ישתמש בה רק אחרי שתאשרו.'}
+          </p>
+          <p className="max-h-60 overflow-y-auto whitespace-pre-wrap">{instructions.value}</p>
+        </ItemRow>
+      ) : null}
+    </Section>
   );
 }
 

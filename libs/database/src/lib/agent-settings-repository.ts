@@ -20,6 +20,7 @@ export class AgentSettingsRepository {
     return {
       enabled: row.enabled,
       tried: row.triedAt !== null,
+      approvedOnly: row.approvedOnly,
       channelModes: parseChannelModes(row.channelModes),
       handoffMessage: row.handoffMessage,
     };
@@ -30,6 +31,8 @@ export class AgentSettingsRepository {
       enabled: settings.enabled,
       channelModes: JSON.stringify(parseChannelModes(settings.channelModes)),
       handoffMessage: settings.handoffMessage.trim().slice(0, 500),
+      // Turned off and on again, the agent follows the same rule as everyone.
+      ...(settings.enabled ? {} : { approvedOnly: true }),
     };
     await this.db.agentSettings.upsert({
       where: { workspaceId },
@@ -37,6 +40,14 @@ export class AgentSettingsRepository {
       update: data,
     });
     return this.find(workspaceId);
+  }
+
+  /** From now on the agent answers only from approved facts. */
+  async requireApprovedFacts(workspaceId: WorkspaceId): Promise<void> {
+    await this.db.agentSettings.updateMany({
+      where: { workspaceId, approvedOnly: false },
+      data: { approvedOnly: true },
+    });
   }
 
   /** The owner got a reply in "try your agent". Keeps the first time; never turns the agent on. */

@@ -31,6 +31,7 @@ function profile(partial: Partial<BusinessProfile> = {}): BusinessProfile {
     communicationChannels: [],
     hypotheses: [],
     verifiedFields: ['phone'],
+    sourceData: { fieldProvenance: { fields: { phone: { source: 'USER', verified: true } } } },
     knowledge: { ...emptyBusinessKnowledge(), pricing: [kv(cut(120), 'user', true)], removed: ['tone'] },
     version: 1,
     createdAt: new Date(),
@@ -108,7 +109,8 @@ describe('carryApproved', () => {
       socialProfiles: ['https://instagram.com/dana'],
       services: ['תספורת'],
     });
-    expect(next.confirmedProfile?.fieldStatus['phone']).toBe('verified');
+    expect(next.confirmedProfile?.fieldStatus['phones']).toBe('verified');
+    expect(next.confirmedProfile?.fieldStatus['services']).toBe('detected');
   });
 
   it('brings nothing over when the owner switched to another business', () => {

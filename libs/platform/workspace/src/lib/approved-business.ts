@@ -5,8 +5,7 @@ import {
   type ProfileFieldStatus,
   type WorkspaceSetupData,
 } from '@kodem/contracts';
-import { normalizeKey } from '@kodem/workspace/bkm';
-import { detailsOf } from './business-profile-edit';
+import { DETAIL_KEYS, detailsOf, normalizeKey, unapprovedDetails } from '@kodem/workspace/bkm';
 import { classifySocialUrlToEarlySource, domainsMatch, normalizeComparableUrl } from './business-url';
 import { applyKnowledgeDraft } from './knowledge-sync';
 
@@ -36,8 +35,12 @@ function withApprovedDetails(
 ): BusinessProfileDraft {
   const details = detailsOf(profile);
   const list = (approved: string[], found: string[] | undefined) => (approved.length ? approved : (found ?? []));
-  const verified = Object.fromEntries(
-    profile.verifiedFields.map((field): [string, ProfileFieldStatus] => [field, 'verified']),
+  const waiting = new Set<string>(unapprovedDetails(profile));
+  const status = Object.fromEntries(
+    DETAIL_KEYS.filter((key) => key !== 'name' && details[key].length > 0).map((key): [string, ProfileFieldStatus] => [
+      key,
+      waiting.has(key) ? 'detected' : 'verified',
+    ]),
   );
   return {
     ...draft,
@@ -55,7 +58,7 @@ function withApprovedDetails(
     addresses: list(details.addresses, draft?.addresses),
     services: list(details.services, draft?.services),
     products: list(details.products, draft?.products),
-    fieldStatus: { ...draft?.fieldStatus, ...verified },
+    fieldStatus: { ...draft?.fieldStatus, ...status },
   };
 }
 

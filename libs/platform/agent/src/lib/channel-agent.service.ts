@@ -14,7 +14,6 @@ import {
   AgentLeadRepository,
   AgentSettingsRepository,
   BusinessProfileRepository,
-  BusinessReportRepository,
   ConversationAgentRepository,
   PrismaEventStore,
 } from '@kodem/database';
@@ -24,8 +23,8 @@ import { defaultLLMProvider, withUsageMeter } from '@kodem/platform/ai';
 import { ChannelService } from '@kodem/platform/channels';
 import { MailRouter } from '@kodem/platform/notifications';
 import { UsageService } from '@kodem/platform/usage';
+import { agentKnowledge } from '@kodem/workspace/bkm';
 import { agentGate, type AgentGateReason } from './agent-gate';
-import { agentBusinessFacts } from './business-facts';
 
 /** Most agent replies in one conversation per hour; beyond it a human takes over. */
 export const AGENT_MAX_REPLIES_PER_HOUR = 20;
@@ -66,7 +65,6 @@ type Deps = {
     'loadThread' | 'hasReplyTo' | 'countAgentRepliesSince' | 'appendAgentReply' | 'setStatus'
   >;
   profiles: Pick<BusinessProfileRepository, 'findByWorkspace'>;
-  reports: Pick<BusinessReportRepository, 'findByWorkspace'>;
   send: AgentSender;
   leads: Pick<AgentLeadRepository, 'capture' | 'ownerEmail'>;
   notify: (payload: NotificationPayload) => Promise<void>;
@@ -84,7 +82,6 @@ function defaultDeps(): Deps {
     settings: new AgentSettingsRepository(),
     threads: new ConversationAgentRepository(),
     profiles: new BusinessProfileRepository(),
-    reports: new BusinessReportRepository(),
     send: (workspaceId, channel, to, body) => channels.sendMessaging(workspaceId, channel, { to, body }),
     leads: new AgentLeadRepository(),
     notify: async (payload) => {
@@ -187,7 +184,7 @@ export class ChannelAgentService {
     }
 
     const handoffMessage = handoffMessageFor(settings);
-    const result = await this.decide(ref, thread.messages.slice(0, index), message, handoffMessage);
+    const result = await this.decide(ref, thread.messages.slice(0, index), message, handoffMessage, settings.approvedOnly);
 
     const to = recipientFromThreadKey(thread.conversation.externalThreadKey);
     const sent = await d.send(workspaceId, channel, to, result.reply);
@@ -351,6 +348,7 @@ export class ChannelAgentService {
     earlier: { direction: string; body: string; messageType: string }[],
     message: { body: string; messageType: string },
     handoffMessage: string,
+    approvedOnly?: boolean,
   ): Promise<AgentTurnResult> {
     const d = this.deps;
     const handoff = (): AgentTurnResult => ({
@@ -374,8 +372,7 @@ export class ChannelAgentService {
 
     const profile = await d.profiles.findByWorkspace(ref.workspaceId);
     if (!profile) return handoff();
-    const report = await d.reports.findByWorkspace(ref.workspaceId);
-    const { business, knowledge } = agentBusinessFacts(profile, report);
+    const { business, knowledge } = agentKnowledge(profile, { approvedOnly });
 
     const history: AgentMessage[] = earlier
       .filter((m) => m.body.trim())

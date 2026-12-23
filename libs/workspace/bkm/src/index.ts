@@ -3,3 +3,7 @@ export * from './lib/recommendation-format';
 export * from './lib/knowledge-merge';
 export * from './lib/knowledge-edit';
 export * from './lib/knowledge-owner-edit';
+export * from './lib/knowledge-approval';
+export * from './lib/profile-provenance';
+export * from './lib/business-details';
+export * from './lib/agent-knowledge';

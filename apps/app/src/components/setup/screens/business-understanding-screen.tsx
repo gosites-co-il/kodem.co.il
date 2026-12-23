@@ -7,6 +7,7 @@ import { Check, Globe, Loader2 } from 'lucide-react';
 import { Progress } from '@kodem/design-system/components/ui/progress';
 import { Skeleton } from '@kodem/design-system/components/ui/skeleton';
 import type {
+  BusinessDetails,
   BusinessKnowledge,
   BusinessProfileDraft,
   BusinessReportDraft,
@@ -16,6 +17,8 @@ import type {
   SetupSocialChannel,
 } from '@kodem/contracts';
 import { parseBusinessKnowledge } from '@kodem/contracts';
+import { confirmKnowledge, pendingKnowledge } from '@kodem/workspace/bkm';
+import { DetailsReview } from '../knowledge/details-review';
 import { KnowledgeReview } from '../knowledge/knowledge-review';
 import { cn } from '@kodem/design-system/lib/utils';
 import {
@@ -43,6 +46,10 @@ const SOURCE_ICONS: Record<
   website: Globe,
   ...SOCIAL_ICONS,
 };
+
+const DETAIL_KEYS: (keyof BusinessDetails)[] = [
+  'name', 'industry', 'description', 'website', 'phones', 'emails', 'addresses', 'services', 'products',
+];
 
 function isSourceActive(status: EarlyDiscoverySource['status']): boolean {
   return status === 'pending' || status === 'running';
@@ -190,40 +197,6 @@ export function BusinessUnderstandingScreen({
     return () => clearInterval(timer);
   }, [running, onRefresh]);
 
-  const facts = useMemo(() => {
-    // The draft first: after going back it holds what the owner approved.
-    const email =
-      profileDraft?.emails?.find((e) => isDisplayEmail(e.trim()))?.trim() ||
-      discovered?.emails?.value?.find((e) => isDisplayEmail(e.trim()))?.trim() ||
-      '';
-    const phone = profileDraft?.phones?.[0]?.trim() || discovered?.phones?.value?.[0]?.trim() || '';
-    const industry =
-      profileDraft?.industry?.trim() || discovered?.industry?.value?.trim() || business?.industry?.trim() || '';
-    const description =
-      discovered?.description?.value?.trim() || profileDraft?.description?.trim() || '';
-    const name =
-      profileDraft?.businessName?.trim() || discovered?.businessName?.value?.trim() || business?.name?.trim() || '';
-
-    return [
-      { key: 'name', label: 'שם', value: name },
-      { key: 'industry', label: 'תחום', value: industry },
-      {
-        key: 'website',
-        label: 'אתר',
-        value: websiteUrl ?? '',
-        dir: 'ltr' as const,
-      },
-      { key: 'phone', label: 'טלפון', value: phone, dir: 'ltr' as const },
-      { key: 'email', label: 'אימייל', value: email, dir: 'ltr' as const },
-      {
-        key: 'description',
-        label: 'תיאור',
-        value: description,
-        wide: true,
-      },
-    ].filter((f) => f.value);
-  }, [profileDraft, discovered, business, websiteUrl]);
-
   const foundSocials = useMemo(() => {
     const byChannel = new Map<SetupSocialChannel, string>();
 
@@ -277,6 +250,33 @@ export function BusinessUnderstandingScreen({
       return { ...withName, logo: logoUrl };
     }
     return withName;
+  }
+
+  const profile = buildProfileDraft();
+  const details: BusinessDetails = {
+    name: profile.businessName,
+    industry: profile.industry?.trim() ?? '',
+    description: profile.description?.trim() ?? '',
+    website: profile.website?.trim() ?? '',
+    phones: profile.phones,
+    emails: profile.emails.filter(isDisplayEmail),
+    addresses: profile.addresses,
+    services: profile.services,
+    products: profile.products,
+  };
+  const pendingDetails = DETAIL_KEYS.filter(
+    (key) => key !== 'name' && details[key].length > 0 && profile.fieldStatus[key] !== 'verified',
+  );
+  const pendingFacts = pendingKnowledge(knowledge);
+  const pendingCount = pendingDetails.length + pendingFacts.length;
+
+  /** Exactly what is on the screen becomes the owner's word. */
+  function approveDetails({ name, ...rest }: BusinessDetails): BusinessProfileDraft {
+    const fieldStatus: BusinessProfileDraft['fieldStatus'] = { ...profile.fieldStatus, businessName: 'verified' };
+    for (const key of DETAIL_KEYS) {
+      if (key !== 'name') fieldStatus[key] = rest[key].length > 0 ? 'verified' : 'missing';
+    }
+    return { ...profile, ...rest, businessName: name, fieldStatus };
   }
 
   async function continueManually() {
@@ -426,36 +426,13 @@ export function BusinessUnderstandingScreen({
         <CompactSkeleton />
       ) : (
         <div className="space-y-4 text-start">
-          {facts.length > 0 ? (
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-              {facts.map((field) => (
-                <div
-                  key={field.key}
-                  className={cn(
-                    'min-w-0 space-y-0.5',
-                    field.wide && 'sm:col-span-2',
-                  )}
-                >
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {field.label}
-                  </dt>
-                  <dd
-                    className={cn(
-                      'text-sm text-foreground',
-                      field.wide && 'leading-relaxed text-muted-foreground',
-                    )}
-                    dir={'dir' in field ? field.dir : undefined}
-                  >
-                    {field.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              לא נמצאו נתונים ראשוניים עדיין.
-            </p>
-          )}
+          <DetailsReview
+            details={details}
+            pending={pendingDetails}
+            onApprove={() => setProfileDraft(approveDetails(details))}
+            onSave={(next) => setProfileDraft(approveDetails(next))}
+            disabled={isSubmitting}
+          />
 
           <div className="space-y-2 border-t border-border/70 pt-3">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -490,7 +467,17 @@ export function BusinessUnderstandingScreen({
             knowledge={knowledge}
             onChange={setKnowledge}
             disabled={isSubmitting}
+            otherPending={pendingDetails.length}
+            onApproveAll={() => {
+              setKnowledge(confirmKnowledge(knowledge, pendingFacts.map((fact) => fact.id)));
+              setProfileDraft(approveDetails(details));
+            }}
           />
+          {pendingCount > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              אפשר להמשיך גם בלי לאשר הכול. פרט שלא אישרתם לא יימסר ללקוחות, והשאלה תעבור אליכם.
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -508,7 +495,7 @@ export function BusinessUnderstandingScreen({
       <SetupNavButtons
         continueDisabled={isSubmitting || running}
         continueLabel={
-          isSubmitting ? 'שומר…' : running ? 'אוספים…' : 'מאשרים וממשיכים'
+          isSubmitting ? 'שומר…' : running ? 'אוספים…' : pendingCount > 0 ? 'המשך' : 'מאשרים וממשיכים'
         }
         continueIcon={running ? Loader2 : undefined}
         continueIconClassName={running ? 'animate-spin' : undefined}

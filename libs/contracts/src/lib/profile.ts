@@ -23,7 +23,8 @@ export type ProfileProvenanceField =
   | 'address'
   | 'openingHours'
   | 'socialProfile'
-  | 'services';
+  | 'services'
+  | 'products';
 
 export interface ProfileFieldProvenance {
   source: ProfileFieldSource;
@@ -65,11 +66,21 @@ export interface BusinessDetails {
   products: string[];
 }
 
+/** A fact Kodem found that the owner has not approved, so it does not reach customers. */
+export interface PendingFact {
+  /** Stable while the fact exists, e.g. "details:phones" or "pricing:תספורת". */
+  id: string;
+  topic: KnowledgeTopic | Exclude<keyof BusinessDetails, 'name'>;
+  text: string;
+}
+
 export interface BusinessRecordView {
   /** Sent back when saving, so an edit made on an old copy is refused. Missing until the profile exists. */
   revision?: string;
   /** Editable details. Missing until the profile exists. */
   details?: BusinessDetails;
+  /** Everything that waits for the owner's approval. Missing until the profile exists. */
+  pending?: PendingFact[];
   crawling: boolean;
   syncStatus?: ProfileSyncStatus;
   syncMessage?: string;
@@ -85,7 +96,7 @@ export interface BusinessRecordView {
   knowledge: BusinessKnowledge;
   /** Topics the agent can't answer about yet, most important first. */
   knowledgeGaps: KnowledgeTopic[];
-  /** Share of knowledge topics filled, 0..1. */
+  /** Share of knowledge topics the agent can answer from what the owner approved, 0..1. */
   knowledgeCoverage: number;
   /** Questions for the owner from the AI reading, minus what's already known. */
   questions: BiQuestion[];

@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Bot, Loader2, Send, UserRound } from 'lucide-react';
-import type { AgentMessage, AgentTurnResult, KnowledgeTopic } from '@kodem/contracts';
+import type { AgentMessage, AgentTurnResult, KnowledgeTopic, PendingFact } from '@kodem/contracts';
 import { cn } from '@kodem/design-system/lib/utils';
 import { api, isApiError } from '../../lib/api';
+import { can } from '../../lib/auth/permissions';
 import { ROUTES } from '../../lib/constants';
+import { useAuth } from '../../providers/auth-provider';
 
 const TOPIC_LABEL: Record<KnowledgeTopic, string> = {
   openingHours: 'שעות פעילות',
@@ -118,7 +120,9 @@ export function AgentTryChat({
                   >
                     <p className="whitespace-pre-wrap">{turn.text}</p>
                   </div>
-                  {turn.result && (!turn.result.answered || missing.length > 0) ? (
+                  {turn.result?.unapproved ? (
+                    <UnapprovedAnswer {...turn.result.unapproved} />
+                  ) : turn.result && (!turn.result.answered || missing.length > 0) ? (
                     <p className="text-xs text-amber-700">
                       {missing.length
                         ? `לא ידעתי לענות על ${missing.map((t) => TOPIC_LABEL[t]).join(', ')}. `
@@ -173,6 +177,57 @@ export function AgentTryChat({
         </button>
       </form>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+/** The agent has an answer, but the facts behind it wait for the owner. */
+function UnapprovedAnswer({ reply, facts }: { reply: string; facts: PendingFact[] }) {
+  const { role } = useAuth();
+  const [state, setState] = useState<'waiting' | 'saving' | 'approved'>('waiting');
+  const [error, setError] = useState<string | null>(null);
+
+  async function approve() {
+    setState('saving');
+    setError(null);
+    try {
+      await api.saveBusinessRecord({ approve: facts });
+      setState('approved');
+    } catch (err) {
+      setError(isApiError(err) ? err.message : 'האישור נכשל. נסו שוב.');
+      setState('waiting');
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
+      <p className="font-medium">יש לי תשובה, אבל היא לא אושרה:</p>
+      <p className="whitespace-pre-wrap">{reply}</p>
+      <p className="text-xs text-muted-foreground">היא מבוססת על:</p>
+      <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto ps-4 text-xs">
+        {facts.map((fact) => (
+          <li key={fact.id}>{fact.text}</li>
+        ))}
+      </ul>
+      {state === 'approved' ? (
+        <p className="text-xs font-medium" role="status">
+          אושר. מעכשיו הסוכן יכול לענות על זה.
+        </p>
+      ) : can(role, 'workspace.settings.update') ? (
+        <button
+          type="button"
+          disabled={state === 'saving'}
+          onClick={() => void approve()}
+          className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {state === 'saving' ? 'מאשרים…' : facts.length === 1 ? 'אישור הפרט' : 'אישור הפרטים'}
+        </button>
+      ) : null}
+      {error ? (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

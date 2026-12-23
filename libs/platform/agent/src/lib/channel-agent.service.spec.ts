@@ -58,6 +58,7 @@ function setup(opts: {
   thread: AgentThread;
   settings?: AgentSettings;
   replied?: boolean;
+  profile?: BusinessProfile;
   recent?: number;
   env?: NodeJS.ProcessEnv;
   leadExists?: boolean;
@@ -83,8 +84,7 @@ function setup(opts: {
         return true;
       },
     },
-    profiles: { findByWorkspace: async () => profile },
-    reports: { findByWorkspace: async () => null },
+    profiles: { findByWorkspace: async () => opts.profile ?? profile },
     leads: {
       capture: async (_w, _c, details) => {
         captured.push(details);
@@ -176,6 +176,19 @@ describe('ChannelAgentService', () => {
     expect(out).toMatchObject({ status: 'replied', handoff: true });
     expect(t.sent[0]?.body).toBe(DEFAULT_HANDOFF_MESSAGE);
     expect(t.statuses).toEqual(['handoff']);
+  });
+
+  it('does not tell a customer a fact the owner has not approved', async () => {
+    const hours = { value: { text: 'א׳–ה׳ 9–18' }, source: 'website' as const, confidence: 0.9, verified: false };
+    const waiting: BusinessProfile = { ...profile, knowledge: { ...emptyBusinessKnowledge(), openingHours: hours } };
+    const asked = thread([{ body: 'מתי אתם פתוחים?' }]);
+    const t = setup({ thread: asked, profile: waiting });
+    expect(await t.service.handleInbound(ref)).toMatchObject({ handoff: true });
+    expect(t.sent[0]?.body).toBe(DEFAULT_HANDOFF_MESSAGE);
+
+    // An agent from before the rule keeps answering until its owner approves.
+    const earlier = setup({ thread: asked, profile: waiting, settings: { ...on, approvedOnly: false } });
+    expect(await earlier.service.handleInbound(ref)).toMatchObject({ handoff: false });
   });
 
   it('uses the workspace handoff text', async () => {

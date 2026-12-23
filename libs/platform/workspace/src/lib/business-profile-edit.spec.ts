@@ -1,4 +1,4 @@
-import { emptyBusinessKnowledge, type BusinessProfile, type WorkspaceId } from '@kodem/contracts';
+import { emptyBusinessKnowledge, type BusinessProfile, type BusinessReport, type WorkspaceId } from '@kodem/contracts';
 import {
   BusinessProfileChangedError,
   BusinessProfileEditService,
@@ -82,10 +82,15 @@ describe('applyOwnerDetails', () => {
   });
 });
 
+const report = {
+  understanding: { agentPlan: { systemPrompt: 'אתה הנציג', overview: '', workflow: '', tools: [] } },
+} as unknown as BusinessReport;
+
 describe('BusinessProfileEditService', () => {
   function setup(stored: BusinessProfile | null, saves = true) {
     const saved: BusinessProfile[] = [];
     const events: { type: string; payload: unknown }[] = [];
+    const required: string[] = [];
     const service = new BusinessProfileEditService(
       {
         findByWorkspace: async () => stored,
@@ -95,8 +100,10 @@ describe('BusinessProfileEditService', () => {
         },
       },
       { emit: async (event: { type: string; payload: unknown }) => void events.push(event) },
+      { findByWorkspace: async () => report },
+      { requireApprovedFacts: async (id: string) => void required.push(id) },
     );
-    return { service, saved, events };
+    return { service, saved, events, required };
   }
   const revision = new Date('2026-12-20').toISOString();
   const knowledge = {
@@ -112,6 +119,33 @@ describe('BusinessProfileEditService', () => {
     expect(t.events).toEqual([
       { type: 'business_profile.field.updated', workspaceId: ws, payload: { workspaceId: ws, by: 'u1', fields: ['knowledge'] } },
     ]);
+  });
+
+  it('does not approve the suggested instructions unless the owner did', async () => {
+    const suggestion = { value: 'אתה הנציג', source: 'ai', confidence: 0.5, verified: false };
+    const untouched = setup(profile());
+    await untouched.service.save(ws, 'u1', { revision, knowledge: { ...knowledge, instructions: suggestion } });
+    expect(untouched.saved[0].knowledge?.instructions?.verified).toBe(false);
+    const edited = setup(profile());
+    await edited.service.save(ws, 'u1', { revision, knowledge: { ...knowledge, instructions: { ...suggestion, value: 'דבר בקצרה' } } });
+    expect(edited.saved[0].knowledge?.instructions).toMatchObject({ value: 'דבר בקצרה', source: 'user', verified: true });
+    const deleted = setup(profile());
+    await deleted.service.save(ws, 'u1', { revision, knowledge });
+    expect(deleted.saved[0].knowledge?.removed).toContain('instructions');
+  });
+
+  it('approves the facts the owner saw, and applies the rule once nothing waits', async () => {
+    const some = setup(profile());
+    await some.service.save(ws, 'u1', { approve: [{ id: 'details:phones', text: '03-5555555' }] });
+    expect(some.events[0].payload).toMatchObject({ fields: ['details:phones'] });
+    expect(some.required).toEqual([]);
+
+    const all = setup(profile());
+    await all.service.save(ws, 'u1', {
+      approve: [{ id: 'details:phones', text: '03-5555555' }, { id: 'details:addresses', text: 'הרצל 1' }],
+    });
+    expect(all.required).toEqual([ws]);
+    await expect(all.service.save(ws, 'u1', { approve: [{ id: 'details:phones', text: 'אחר' }] })).rejects.toBeInstanceOf(BusinessProfileChangedError);
   });
 
   it('refuses an edit made on an old copy', async () => {

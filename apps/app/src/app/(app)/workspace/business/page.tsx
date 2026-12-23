@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { BusinessDetails, BusinessKnowledge, BusinessRecordView } from '@kodem/contracts';
+import type { BusinessDetails, BusinessKnowledge, BusinessRecordView, PendingFact } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
@@ -69,7 +69,7 @@ export default function BusinessProfilePage() {
     }
   }
 
-  async function save(edit: { details?: BusinessDetails; knowledge?: BusinessKnowledge }) {
+  async function save(edit: { details?: BusinessDetails; knowledge?: BusinessKnowledge; approve?: PendingFact[] }) {
     if (!record) return;
     setSaving(true);
     setError(null);
@@ -87,6 +87,7 @@ export default function BusinessProfilePage() {
   }
 
   const canEdit = Boolean(record?.revision) && can(role, 'workspace.settings.update');
+  const pendingDetails = (record?.pending ?? []).filter((fact) => fact.id.startsWith('details:'));
   const note = record ? statusLabel(record, syncing) : '';
 
   return (
@@ -120,9 +121,16 @@ export default function BusinessProfilePage() {
         <div className="space-y-4">
           <BusinessSections record={record} />
           {canEdit ? (
-            <Button type="button" variant="outline" disabled={saving || syncing} onClick={() => setEditingDetails(true)}>
-              עריכת הפרטים
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {pendingDetails.length > 0 ? (
+                <Button type="button" disabled={saving || syncing} onClick={() => void save({ approve: pendingDetails })}>
+                  אישור הפרטים
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" disabled={saving || syncing} onClick={() => setEditingDetails(true)}>
+                עריכת הפרטים
+              </Button>
+            </div>
           ) : null}
         </div>
       )}
@@ -134,6 +142,8 @@ export default function BusinessProfilePage() {
             onChange={(knowledge) => void save({ knowledge })}
             disabled={saving || syncing || editingDetails}
             mode={canEdit ? 'edit' : 'view'}
+            otherPending={pendingDetails.length}
+            onApproveAll={() => void save({ approve: record.pending })}
           />
         </section>
       ) : null}

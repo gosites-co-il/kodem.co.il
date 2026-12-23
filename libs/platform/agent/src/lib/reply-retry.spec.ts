@@ -68,7 +68,6 @@ function setup(opts: {
       setStatus: async () => true,
     },
     profiles: { findByWorkspace: async () => profile },
-    reports: { findByWorkspace: async () => null },
     leads: { capture: async () => null, ownerEmail: async () => 'owner@example.test' },
     notify: async (payload) => {
       await opts.notify?.();

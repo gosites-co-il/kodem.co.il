@@ -10,9 +10,16 @@ import type {
   BusinessKnowledge,
 } from '@kodem/contracts';
 import { parseBusinessKnowledge } from '@kodem/contracts';
-import { filterAnsweredQuestions, knowledgeCoverage, knowledgeGaps } from '@kodem/workspace/bkm';
-import { detailsOf } from './business-profile-edit';
-import { readProvenance } from './profile-merge';
+import {
+  approvedKnowledge,
+  detailsOf,
+  filterAnsweredQuestions,
+  knowledgeCoverage,
+  knowledgeGaps,
+  pendingFacts,
+  readProvenance,
+  withSuggestedInstructions,
+} from '@kodem/workspace/bkm';
 
 export type { BusinessRecordField, BusinessRecordView };
 
@@ -57,7 +64,7 @@ export function recordFromProfile(
   report?: Pick<BusinessReport, 'understanding' | 'questions'> | null,
   crawling = false,
 ): BusinessRecordView {
-  const knowledge = profile.knowledge ?? parseBusinessKnowledge(null);
+  const knowledge = withSuggestedInstructions(profile.knowledge ?? parseBusinessKnowledge(null), report);
   const provenance = readProvenance(profile);
   const labelFor = (key: keyof ProfileProvenanceState['fields']) => {
     const item = provenance.fields[key];
@@ -94,6 +101,7 @@ export function recordFromProfile(
   return {
     revision: profile.updatedAt.toISOString(),
     details: detailsOf(profile),
+    pending: pendingFacts(profile),
     crawling,
     syncStatus: provenance.lastSyncStatus,
     syncMessage: provenance.lastSyncMessage,
@@ -199,7 +207,7 @@ function knowledgeView(
   return {
     knowledge,
     knowledgeGaps: knowledgeGaps(knowledge),
-    knowledgeCoverage: knowledgeCoverage(knowledge),
+    knowledgeCoverage: knowledgeCoverage(approvedKnowledge(knowledge)),
     questions: Array.isArray(questions) ? filterAnsweredQuestions(questions, knowledge) : [],
   };
 }

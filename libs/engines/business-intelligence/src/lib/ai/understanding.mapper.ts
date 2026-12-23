@@ -131,7 +131,7 @@ export function buildFactBasedUnderstanding(
     ),
     confidence: baseConfidence,
     missingInformation: missing,
-    agentPlan: factAgentPlan(name, description, services, context),
+    agentPlan: factAgentPlan(name, description, services),
   };
 }
 
@@ -155,12 +155,8 @@ function factAgentPlan(
   name: string | undefined,
   description: string | undefined,
   services: string[],
-  context: NormalizedDiscoveryContext,
 ): AgentWorkPlan | undefined {
   if (!name && !description) return undefined;
-  const phone = getFactStringArray(context, 'phones')[0];
-  const email = getFactStringArray(context, 'emails')[0];
-  const contact = [phone, email].filter(Boolean).join(' או ');
   const overview = [
     description,
     services.length ? `שירותים שנמצאו: ${services.slice(0, 8).join(', ')}` : '',
@@ -170,16 +166,9 @@ function factAgentPlan(
   const systemPrompt = [
     '# זהות ותפקיד',
     name ? `אתה הנציג של ${name}.` : 'אתה הנציג של העסק.',
-    description ?? '',
-    '# מבנה המוצרים והשירותים',
-    services.length
-      ? services.slice(0, 8).map((service) => `- ${service}`).join('\n')
-      : 'לא נמצאה רשימת שירותים בממצאים.',
     '# כללי הסלמה ובטיחות',
-    contact
-      ? `כשהבקשה חורגת ממה שכתוב כאן, העבר לנציג: ${contact}.`
-      : 'אין איש קשר בממצאים. אל תמציא טלפון או כתובת.',
-    'אל תמציא מחירים, הבטחות או תהליכים שלא מופיעים בממצאים.',
+    'כשהבקשה חורגת ממה שידוע על העסק, העבר לנציג.',
+    'אל תמציא מחירים, הבטחות או תהליכים.',
   ]
     .filter(Boolean)
     .join('\n\n');

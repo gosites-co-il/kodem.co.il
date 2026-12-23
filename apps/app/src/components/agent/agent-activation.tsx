@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Button } from '@kodem/design-system/components/ui/button';
+import Link from 'next/link';
+import { ROUTES } from '../../lib/constants';
 import { api, isApiError, type AgentSettingsView } from '../../lib/api';
 import { can } from '../../lib/auth/permissions';
 import { useAuth } from '../../providers/auth-provider';
@@ -92,6 +94,14 @@ export function AgentActivation({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {view?.settings.enabled && view.settings.approvedOnly === false ? (
+        <p className="rounded-lg border bg-card p-3 text-sm">
+          הסוכן עונה גם מפרטים שעוד לא אישרתם. אחרי שתאשרו אותם, הוא יענה רק ממה שאישרתם.{' '}
+          <Link href={ROUTES.workspaceBusiness} className="font-medium underline">
+            בדיקה ואישור
+          </Link>
+        </p>
       ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">

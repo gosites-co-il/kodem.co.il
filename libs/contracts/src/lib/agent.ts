@@ -1,4 +1,5 @@
 import type { BusinessKnowledge, KnowledgeTopic } from './business-knowledge';
+import type { PendingFact } from './profile';
 
 /** One turn in a customer conversation with the business agent. */
 export interface AgentMessage {
@@ -16,7 +17,7 @@ export interface AgentBusinessFacts {
   emails: string[];
   addresses: string[];
   website?: string;
-  /** Extra instructions written for the agent during business understanding. */
+  /** How to behave, approved by the owner. Never a source of facts. */
   instructions?: string;
 }
 
@@ -55,6 +56,8 @@ export interface AgentTurnResult {
   sources: string[];
   /** "ai" when the model answered, "fallback" for the keyword answerer. */
   source: 'ai' | 'fallback';
+  /** Only in "try your agent": what it would have answered from facts that wait for approval. */
+  unapproved?: { reply: string; facts: PendingFact[] };
 }
 
 /** Longest customer message the agent accepts. */
@@ -79,6 +82,11 @@ export interface AgentSettings {
   enabled: boolean;
   /** The owner has seen the agent answer. Required before turning it on. */
   tried?: boolean;
+  /**
+   * False only for agents that answered customers before approval was required:
+   * they keep using unapproved facts until the owner has approved them.
+   */
+  approvedOnly?: boolean;
   channelModes: Partial<Record<AgentChannel, AgentChannelMode>>;
   /** Empty means DEFAULT_HANDOFF_MESSAGE. */
   handoffMessage: string;
@@ -90,7 +98,7 @@ export const DEFAULT_HANDOFF_MESSAGE =
 
 /** Settings for a workspace with no stored row: the agent is off. */
 export function defaultAgentSettings(): AgentSettings {
-  return { enabled: false, tried: false, channelModes: {}, handoffMessage: '' };
+  return { enabled: false, tried: false, approvedOnly: true, channelModes: {}, handoffMessage: '' };
 }
 
 export function isAgentChannel(value: string): value is AgentChannel {

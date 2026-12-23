@@ -4,26 +4,35 @@ import {
   type BusinessDetails,
   type BusinessProfile,
   type CreateEventInput,
-  type ProfileProvenanceField,
+  type PendingFact,
   type WorkspaceId,
 } from '@kodem/contracts';
-import { BusinessProfileRepository, PrismaEventStore } from '@kodem/database';
+import {
+  AgentSettingsRepository,
+  BusinessProfileRepository,
+  BusinessReportRepository,
+  PrismaEventStore,
+} from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
-import { applyOwnerEdit } from '@kodem/workspace/bkm';
-import { readProvenance, writeProvenance } from './profile-merge';
+import {
+  BusinessProfileChangedError,
+  DETAIL_KEYS,
+  PROVENANCE_FIELD,
+  applyOwnerEdit,
+  approveFacts,
+  detailsOf,
+  pendingFacts,
+  readProvenance,
+  withSuggestedInstructions,
+  writeProvenance,
+} from '@kodem/workspace/bkm';
+
+export { BusinessProfileChangedError, detailsOf };
 
 export class BusinessProfileNotFoundError extends Error {
   constructor() {
     super('The workspace has no business profile yet');
     this.name = 'BusinessProfileNotFoundError';
-  }
-}
-
-/** The profile was saved by someone else, or by a sync, since the owner opened it. */
-export class BusinessProfileChangedError extends Error {
-  constructor() {
-    super('The business profile changed since it was read');
-    this.name = 'BusinessProfileChangedError';
   }
 }
 
@@ -34,24 +43,8 @@ export class InvalidBusinessDetailsError extends Error {
   }
 }
 
-/** Stored when onboarding found no services. Not something the owner wrote. */
-const PLACEHOLDER_SERVICE = 'שירות ליבה';
 const MAX_TEXT = 2000;
 const MAX_ITEMS = 100;
-
-export function detailsOf(profile: BusinessProfile): BusinessDetails {
-  return {
-    name: profile.name,
-    industry: profile.industry ?? '',
-    description: profile.description ?? '',
-    website: profile.website ?? '',
-    phones: profile.phones,
-    emails: profile.emails,
-    addresses: profile.addresses,
-    services: profile.services.filter((item) => item !== PLACEHOLDER_SERVICE),
-    products: profile.products,
-  };
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -92,17 +85,6 @@ export function parseBusinessDetails(raw: unknown): BusinessDetails {
   };
 }
 
-const PROVENANCE_FIELD: Record<Exclude<keyof BusinessDetails, 'products'>, ProfileProvenanceField> = {
-  name: 'name',
-  industry: 'industry',
-  description: 'description',
-  website: 'website',
-  phones: 'phone',
-  emails: 'email',
-  addresses: 'address',
-  services: 'services',
-};
-
 /**
  * Save the details form. Saving confirms everything the owner saw in it;
  * a detail they emptied stays empty. What was empty and stayed empty may
@@ -118,7 +100,7 @@ export function applyOwnerDetails(
   const verified = new Set(profile.verifiedFields);
   const changed: string[] = [];
 
-  for (const key of Object.keys(PROVENANCE_FIELD) as (keyof typeof PROVENANCE_FIELD)[]) {
+  for (const key of DETAIL_KEYS) {
     const field = PROVENANCE_FIELD[key];
     const isChanged = JSON.stringify(before[key]) !== JSON.stringify(details[key]);
     if (isChanged) changed.push(field);
@@ -126,7 +108,6 @@ export function applyOwnerDetails(
     fields[field] = { source: 'USER', verified: true, lastSyncedAt: new Date().toISOString() };
     verified.add(field);
   }
-  if (JSON.stringify(before.products) !== JSON.stringify(details.products)) changed.push('products');
 
   return {
     changed,
@@ -153,11 +134,22 @@ function isKnowledge(raw: unknown): boolean {
   );
 }
 
+function parseFacts(raw: unknown): Pick<PendingFact, 'id' | 'text'>[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((fact) =>
+    isRecord(fact) && typeof fact['id'] === 'string' && typeof fact['text'] === 'string'
+      ? [{ id: fact['id'], text: fact['text'] }]
+      : [],
+  );
+}
+
 export interface BusinessProfileEdit {
   /** The profile's `revision` when the owner opened it. */
   revision?: unknown;
   knowledge?: unknown;
   details?: unknown;
+  /** Facts to approve as they are. They carry their text, so no revision is needed. */
+  approve?: unknown;
 }
 
 /** The owner edits what the agent knows. The next answer already uses it. */
@@ -165,12 +157,18 @@ export class BusinessProfileEditService {
   constructor(
     private readonly profiles: Pick<BusinessProfileRepository, 'findByWorkspace' | 'updateIfUnchanged'> = new BusinessProfileRepository(),
     private readonly events: { emit: (event: CreateEventInput) => Promise<unknown> } = new KodemEventBus(new PrismaEventStore()),
+    private readonly reports: Pick<BusinessReportRepository, 'findByWorkspace'> = new BusinessReportRepository(),
+    private readonly settings: Pick<AgentSettingsRepository, 'requireApprovedFacts'> = new AgentSettingsRepository(),
   ) {}
 
   async save(workspaceId: WorkspaceId, by: string, edit: BusinessProfileEdit): Promise<BusinessProfile> {
     const current = await this.profiles.findByWorkspace(workspaceId);
     if (!current) throw new BusinessProfileNotFoundError();
-    if (edit.revision !== current.updatedAt.toISOString()) throw new BusinessProfileChangedError();
+    const facts = parseFacts(edit.approve);
+    const edits = edit.details !== undefined || edit.knowledge !== undefined;
+    if ((edits || !facts.length) && edit.revision !== current.updatedAt.toISOString()) {
+      throw new BusinessProfileChangedError();
+    }
 
     let next = current;
     const fields: string[] = [];
@@ -180,16 +178,26 @@ export class BusinessProfileEditService {
       fields.push(...applied.changed);
     }
     if (isKnowledge(edit.knowledge)) {
+      // The owner was shown the suggested instructions, so saving must not read them as their own text.
+      const shown = withSuggestedInstructions(
+        next.knowledge ?? emptyBusinessKnowledge(),
+        await this.reports.findByWorkspace(workspaceId),
+      );
       next = {
         ...next,
-        knowledge: applyOwnerEdit(next.knowledge ?? emptyBusinessKnowledge(), parseBusinessKnowledge(edit.knowledge)),
+        knowledge: applyOwnerEdit(shown, parseBusinessKnowledge(edit.knowledge)),
       };
       fields.push('knowledge');
+    }
+    if (facts.length) {
+      next = approveFacts(next, facts);
+      fields.push(...facts.map((fact) => fact.id));
     }
     if (next === current) return current;
 
     const saved = await this.profiles.updateIfUnchanged({ ...next, version: current.version + 1 }, current.updatedAt);
     if (!saved) throw new BusinessProfileChangedError();
+    if (!pendingFacts(next).length) await this.settings.requireApprovedFacts(workspaceId);
     await this.events.emit({
       type: EVENT_TYPES.BUSINESS_PROFILE_FIELD_UPDATED,
       workspaceId,

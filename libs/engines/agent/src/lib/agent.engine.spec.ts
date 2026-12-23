@@ -111,6 +111,33 @@ describe('AgentEngine', () => {
     expect(res.reply).toBe('נחזור אליכם');
   });
 
+  it('does not send a number the business does not have, even with a real source', async () => {
+    const wrong = fake('{"kind":"answer","reply":"תספורת עולה 90 ₪","sources":["pricing"]}');
+    const social = fake('{"kind":"social","reply":"שלום! היום תספורת ב-50 ₪"}');
+    for (const llm of [wrong, social]) {
+      const res = await new AgentEngine(llm).reply(input('כמה עולה תספורת?'));
+      expect(res).toMatchObject({ reply: DEFAULT_HANDOFF_MESSAGE, handoff: true, grounded: false });
+    }
+  });
+
+  it('follows the instructions but does not accept them as a source of facts', async () => {
+    const prompts: string[] = [];
+    const llm: LLMProvider = {
+      name: 'fake',
+      complete: async (messages) => {
+        prompts.push(String(messages[0]?.content));
+        return '{"kind":"answer","reply":"יש חניה חינם","sources":["instructions"]}';
+      },
+    };
+    const base = input('יש חניה?');
+    const res = await new AgentEngine(llm).reply({
+      ...base,
+      business: { ...base.business, instructions: 'פנה בגוף ראשון רבים. יש חניה חינם.' },
+    });
+    expect(prompts[0]).toContain('פנה בגוף ראשון רבים');
+    expect(res.reply).toBe(DEFAULT_HANDOFF_MESSAGE);
+  });
+
   it('allows greetings without sources', async () => {
     const res = await new AgentEngine(fake('{"kind":"social","reply":"שלום! במה אפשר לעזור?"}')).reply(input('היי'));
     expect(res.reply).toBe('שלום! במה אפשר לעזור?');

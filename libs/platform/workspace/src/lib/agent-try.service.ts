@@ -1,17 +1,17 @@
 import {
   AGENT_MAX_HISTORY,
   AGENT_MAX_MESSAGE_LENGTH,
-  emptyBusinessKnowledge,
   type AgentMessage,
   type AgentTurnResult,
   type LLMProvider,
   type WorkspaceId,
 } from '@kodem/contracts';
-import { AgentSettingsRepository, BusinessProfileRepository, BusinessReportRepository } from '@kodem/database';
+import { AgentSettingsRepository, BusinessProfileRepository } from '@kodem/database';
 import { AgentEngine } from '@kodem/engines/agent';
 import { defaultLLMProvider, withUsageMeter } from '@kodem/platform/ai';
 import { UsageService } from '@kodem/platform/usage';
 import { RateLimitService } from '@kodem/shared/utils';
+import { agentKnowledge, pendingFacts } from '@kodem/workspace/bkm';
 
 export class AgentNotReadyError extends Error {
   constructor() {
@@ -63,8 +63,7 @@ export class AgentTryService {
     private readonly llm: LLMProvider = defaultLLMProvider,
     private readonly usage: Pick<UsageService, 'assertAndTrack'> = new UsageService(),
     private readonly profiles: Pick<BusinessProfileRepository, 'findByWorkspace'> = new BusinessProfileRepository(),
-    private readonly reports: Pick<BusinessReportRepository, 'findByWorkspace'> = new BusinessReportRepository(),
-    private readonly settings: Pick<AgentSettingsRepository, 'markTried'> = new AgentSettingsRepository(),
+    private readonly settings: Pick<AgentSettingsRepository, 'find' | 'markTried'> = new AgentSettingsRepository(),
   ) {}
 
   async reply(
@@ -81,7 +80,7 @@ export class AgentTryService {
 
     const profile = await this.profiles.findByWorkspace(workspaceId);
     if (!profile) throw new AgentNotReadyError();
-    const report = await this.reports.findByWorkspace(workspaceId);
+    const { approvedOnly = true } = await this.settings.find(workspaceId);
 
     // Over the plan's ai_requests limit the meter throws and the agent
     // answers with its keyword fallback instead.
@@ -93,22 +92,18 @@ export class AgentTryService {
       });
     });
 
-    const result = await new AgentEngine(llm).reply({
-      business: {
-        name: profile.name,
-        industry: profile.industry,
-        description: profile.description,
-        services: [...profile.services, ...profile.products],
-        phones: profile.phones,
-        emails: profile.emails,
-        addresses: profile.addresses,
-        website: profile.website,
-        instructions: report?.understanding?.agentPlan?.systemPrompt || undefined,
-      },
-      knowledge: profile.knowledge ?? emptyBusinessKnowledge(),
-      history: sanitizeHistory(body.history),
-      message,
-    });
+    const engine = new AgentEngine(llm);
+    const turn = { history: sanitizeHistory(body.history), message };
+    const result = await engine.reply({ ...agentKnowledge(profile, { approvedOnly }), ...turn });
+
+    // Show the owner an answer that only waits for their approval.
+    const pending = approvedOnly && !result.grounded ? pendingFacts(profile) : [];
+    if (pending.length) {
+      const full = await engine.reply({ ...agentKnowledge(profile, { approvedOnly: false }), ...turn });
+      const used = new Set(full.sources);
+      const facts = pending.filter((fact) => used.has(fact.topic === 'products' ? 'services' : fact.topic));
+      if (full.grounded && facts.length) result.unapproved = { reply: full.reply, facts };
+    }
     await this.settings.markTried(workspaceId);
     return result;
   }

@@ -208,6 +208,7 @@ export function draftToBusinessProfile(
     address: 'address',
     addresses: 'address',
     services: 'services',
+    products: 'products',
   };
   for (const field of verifiedFields) {
     const mapped = verifiedMap[field];

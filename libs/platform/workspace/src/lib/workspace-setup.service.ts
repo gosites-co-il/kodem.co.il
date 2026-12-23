@@ -1398,7 +1398,7 @@ export class WorkspaceSetupService {
     await this.profileRepo.upsert(profile);
 
     if (setup.businessReport) {
-      const report = reportFromDraft({
+      const report = reportFromDraft(workspaceId, {
         ...setup.businessReport,
         approvedAt: new Date(),
       });

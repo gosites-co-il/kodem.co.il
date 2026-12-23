@@ -537,6 +537,8 @@ model AgentSettings {
   enabled        Boolean  @default(false)
   /// When the owner first got a reply in "try your agent"; required to turn it on.
   triedAt        DateTime?
+  /// False: agents from before approval was required still use unapproved facts.
+  approvedOnly   Boolean  @default(true)
   /// JSON map of channel type -> "auto" | "off".
   channelModes   String   @default("{}")
   /// Sent when the agent has no grounded answer; empty means the default text.

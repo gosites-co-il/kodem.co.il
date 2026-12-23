@@ -11,6 +11,7 @@ import type {
   BusinessDetails,
   BusinessKnowledge,
   BusinessRecordView,
+  PendingFact,
   BusinessTryResult,
   ChannelCatalogItem,
   ChannelType,
@@ -626,7 +627,7 @@ export const api = {
     return request<BusinessRecordView>('/workspace/business');
   },
 
-  saveBusinessRecord(body: { revision?: string; details?: BusinessDetails; knowledge?: BusinessKnowledge }) {
+  saveBusinessRecord(body: { revision?: string; details?: BusinessDetails; knowledge?: BusinessKnowledge; approve?: PendingFact[] }) {
     return request<BusinessRecordView>('/workspace/business', {
       method: 'PUT',
       body: JSON.stringify(body),
