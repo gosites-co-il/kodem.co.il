@@ -53,6 +53,10 @@ export interface KodemEvent<TPayload = Record<string, unknown>> {
   status?: EventStatus;
   /** How many times processing failed and was put back for a retry. */
   failedAttempts?: number;
+  /** How many times a worker stopped in the middle of processing it. */
+  interruptions?: number;
+  /** A customer message was about to go out in the last attempt, so it may have been sent. */
+  sendStarted?: boolean;
 }
 
 export interface CreateEventInput<
@@ -78,7 +82,14 @@ export interface EventStore {
     event: KodemEvent<TPayload>,
   ): Promise<KodemEvent<TPayload>>;
   findPending(limit?: number): Promise<KodemEvent[]>;
-  markProcessing(id: string): Promise<void>;
+  /** Take a pending event for processing. False when another worker already took it. */
+  claim(id: string): Promise<boolean>;
+  /** Sign of life while processing, so the event is not considered interrupted. */
+  renewClaim(id: string): Promise<void>;
+  /** Record that a customer message is about to go out. */
+  markSending(id: string): Promise<void>;
+  /** Put events whose worker stopped back in the queue. Returns how many. */
+  requeueInterrupted(): Promise<number>;
   markCompleted(id: string): Promise<void>;
   markFailed(id: string, error: string): Promise<void>;
   /** Put the event back in the queue, not to be picked up before `at`. */

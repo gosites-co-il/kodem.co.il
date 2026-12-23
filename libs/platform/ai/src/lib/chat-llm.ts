@@ -105,6 +105,9 @@ export async function listAiChatModels(
   }
 }
 
+/** A provider that hangs must not hold the customers waiting behind this request. */
+const COMPLETION_TIMEOUT_MS = 120_000;
+
 export class OpenAiCompatibleLLMProvider implements LLMProvider {
   readonly name: string;
 
@@ -134,6 +137,7 @@ export class OpenAiCompatibleLLMProvider implements LLMProvider {
         ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
         messages,
       }),
+      signal: AbortSignal.timeout(COMPLETION_TIMEOUT_MS),
     });
 
     if (!response.ok) {

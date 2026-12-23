@@ -4,7 +4,7 @@ import type {
   NotificationPayload,
 } from '@kodem/contracts';
 import { createId } from '@kodem/contracts';
-import { AgentSettingsRepository, Prisma, getPrismaClient } from '@kodem/database';
+import { AgentSettingsRepository, Prisma, getPrismaClient, mapEventToPersistence } from '@kodem/database';
 import { agentGate } from '@kodem/platform/agent';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { PrismaEventStore } from '@kodem/database';
@@ -95,24 +95,6 @@ export class ConversationIngestService {
         });
       } catch (err) {
         console.error('[conversations] lead.created emit failed', err);
-      }
-    }
-
-    // A new inbound message is what the channel agent answers (in the worker).
-    if (!committed.duplicate && input.direction === 'inbound') {
-      try {
-        await this.eventBus.emit({
-          type: EVENT_TYPES.MESSAGE_RECEIVED,
-          workspaceId: input.workspaceId,
-          payload: {
-            conversationId: committed.conversationId,
-            messageId: committed.messageId,
-            channel: input.channel,
-            messageType: input.messageType,
-          },
-        });
-      } catch (err) {
-        console.error('[conversations] message.received emit failed', err);
       }
     }
 
@@ -306,6 +288,27 @@ export class ConversationIngestService {
         time: occurredAt,
       },
     });
+
+    // A new inbound message is what the channel agent answers (in the worker).
+    // Saved together with the message: a stop in between would lose the answer,
+    // because the channel's redelivery is dropped as a duplicate.
+    if (input.direction === 'inbound') {
+      await tx.event.create({
+        data: mapEventToPersistence({
+          id: createId<'EventId'>('evt'),
+          type: EVENT_TYPES.MESSAGE_RECEIVED,
+          workspaceId: input.workspaceId,
+          payload: {
+            conversationId: conversation.id,
+            messageId: message.id,
+            channel: input.channel,
+            messageType: input.messageType,
+          },
+          occurredAt: new Date(),
+          immutable: true,
+        }),
+      });
+    }
 
     let outboxId: string | undefined;
     let notification: NotificationPayload | undefined;

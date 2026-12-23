@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BeforeApplicationShutdown, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { KodemEvent } from '@kodem/contracts';
 import { EVENT_TYPES } from '@kodem/events';
 import {
@@ -12,13 +12,18 @@ import {
   getPrismaClient,
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
-import { ChannelAgentService } from '@kodem/platform/agent';
+import { ChannelAgentService, MAX_INTERRUPTIONS } from '@kodem/platform/agent';
 import { WorkspaceSetupService } from '@kodem/platform/workspace';
 import {
   toInsight,
   toRecommendation,
   prioritize,
 } from '@kodem/workspace/bkm';
+
+/** Sign of life for the event in work; well inside the store's lease. */
+const CLAIM_RENEW_MS = 30_000;
+/** How often to look for events whose worker stopped. */
+const RECOVERY_CHECK_MS = 30_000;
 
 const MESSAGE_EVENTS = new Set<string>([
   EVENT_TYPES.MESSAGE_SENT,
@@ -34,7 +39,7 @@ function payloadString(payload: unknown, key: string): string | undefined {
 }
 
 @Injectable()
-export class EventProcessorService implements OnModuleInit {
+export class EventProcessorService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(EventProcessorService.name);
   private readonly eventStore = new PrismaEventStore();
   private readonly workspaceRepo = new WorkspaceRepository();
@@ -46,31 +51,67 @@ export class EventProcessorService implements OnModuleInit {
   private readonly channelAgent = new ChannelAgentService();
   private readonly agentActivity = new AgentActivityRepository();
   private interval?: ReturnType<typeof setInterval>;
-  private processing = false;
+  private current: Promise<number> | null = null;
+  private stopping = false;
+  private lastRecoveryCheck = 0;
 
   onModuleInit() {
     const pollMs = Number(process.env.WORKER_POLL_MS ?? 2000);
     this.logger.log(`Event processor started (poll every ${pollMs}ms)`);
-    this.interval = setInterval(() => void this.processPending(), pollMs);
+    this.interval = setInterval(() => void this.poll(), pollMs);
   }
 
-  onModuleDestroy() {
+  /** On a deploy or restart: take nothing new, and finish the event in work. */
+  async beforeApplicationShutdown(): Promise<void> {
+    this.stopping = true;
     if (this.interval) clearInterval(this.interval);
+    await this.current?.catch(() => undefined);
+  }
+
+  /** A failed pass (e.g. the database is away) must not take the worker down. */
+  private async poll(): Promise<void> {
+    try {
+      await this.processPending();
+    } catch (error) {
+      this.logger.error(`Processing pass failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   async processPending(): Promise<number> {
-    if (this.processing) return 0;
-    this.processing = true;
-
+    if (this.current || this.stopping) return 0;
+    this.current = this.runPass();
     try {
-      const events = await this.eventStore.findPending(5);
-      for (const event of events) {
-        await this.processEvent(event);
-      }
-      return events.length;
+      return await this.current;
     } finally {
-      this.processing = false;
+      this.current = null;
     }
+  }
+
+  private async runPass(): Promise<number> {
+    await this.recoverInterrupted();
+    const events = await this.eventStore.findPending(5);
+    let processed = 0;
+    for (const event of events) {
+      if (this.stopping) break;
+      if (!(await this.eventStore.claim(event.id))) continue;
+      const alive = setInterval(() => {
+        this.eventStore.renewClaim(event.id).catch(() => undefined);
+      }, CLAIM_RENEW_MS);
+      try {
+        await this.processEvent(event);
+        processed += 1;
+      } finally {
+        clearInterval(alive);
+      }
+    }
+    return processed;
+  }
+
+  private async recoverInterrupted(): Promise<void> {
+    if (Date.now() - this.lastRecoveryCheck < RECOVERY_CHECK_MS) return;
+    const count = await this.eventStore.requeueInterrupted();
+    this.lastRecoveryCheck = Date.now();
+    if (count > 0) this.logger.warn(`${count} interrupted event(s) went back to the queue`);
   }
 
   /** The channel agent answers a new customer message (when it is on), and settles the event. */
@@ -84,6 +125,11 @@ export class EventProcessorService implements OnModuleInit {
     const outcome = await this.channelAgent.processInbound(
       { workspaceId: event.workspaceId, conversationId, messageId },
       event.failedAttempts ?? 0,
+      {
+        interruptions: event.interruptions,
+        sendStarted: event.sendStarted,
+        onSending: () => this.eventStore.markSending(event.id),
+      },
     );
     if (outcome.status === 'retry') {
       await this.eventStore.scheduleRetry(event.id, outcome.error, new Date(Date.now() + outcome.delayMs));
@@ -104,12 +150,15 @@ export class EventProcessorService implements OnModuleInit {
   }
 
   private async processEvent(event: KodemEvent): Promise<void> {
-    await this.eventStore.markProcessing(event.id);
-
     try {
       const workspace = await this.workspaceRepo.findById(event.workspaceId);
       if (!workspace) {
         throw new Error(`Workspace ${event.workspaceId} not found`);
+      }
+
+      // The agent handles this case itself, by telling the owner.
+      if (event.type !== EVENT_TYPES.MESSAGE_RECEIVED && (event.interruptions ?? 0) > MAX_INTERRUPTIONS) {
+        throw new Error(`Stopped the worker ${event.interruptions} times`);
       }
 
       if (event.type === EVENT_TYPES.SETUP_PREPARATION_REQUESTED) {

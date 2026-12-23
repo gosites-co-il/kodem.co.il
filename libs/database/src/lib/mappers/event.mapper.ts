@@ -8,6 +8,8 @@ export function mapEventRowToDomain(row: {
   status: string;
   occurredAt: Date;
   failedAttempts: number;
+  interruptions: number;
+  sendStartedAt: Date | null;
 }): KodemEvent {
   return {
     id: row.id as KodemEvent['id'],
@@ -18,6 +20,8 @@ export function mapEventRowToDomain(row: {
     immutable: true as const,
     status: row.status as KodemEvent['status'],
     failedAttempts: row.failedAttempts,
+    interruptions: row.interruptions,
+    sendStarted: row.sendStartedAt !== null,
   };
 }
 

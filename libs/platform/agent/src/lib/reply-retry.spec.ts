@@ -7,7 +7,7 @@ import {
   type WorkspaceId,
 } from '@kodem/contracts';
 import type { AgentThread } from '@kodem/database';
-import { ChannelAgentService, REPLY_RETRY_DELAYS_MS } from './channel-agent.service';
+import { ChannelAgentService, MAX_INTERRUPTIONS, REPLY_RETRY_DELAYS_MS } from './channel-agent.service';
 
 const ws = 'ws_1' as WorkspaceId;
 const ref = { workspaceId: ws, conversationId: 'cnv_1', messageId: 'msg_1' };
@@ -43,12 +43,15 @@ function setup(opts: {
   append?: () => Promise<string>;
   notify?: () => Promise<void>;
   later?: Partial<Message>[];
+  receivedAt?: Date;
+  enabled?: boolean;
 } = {}) {
+  const statuses: string[] = [];
   const sent: string[] = [];
   const alerts: NotificationPayload[] = [];
   const events: { type: string; payload: Record<string, unknown> }[] = [];
   const service = new ChannelAgentService({
-    settings: { find: async () => ({ enabled: true, channelModes: {}, handoffMessage: '' }) },
+    settings: { find: async () => ({ enabled: opts.enabled ?? true, channelModes: {}, handoffMessage: '' }) },
     threads: {
       loadThread: async () => ({
         conversation: {
@@ -60,12 +63,15 @@ function setup(opts: {
           contactId: 'ctc_1',
           leadId: null,
         },
-        messages: [inbound, ...(opts.later ?? []).map((m, i) => ({ ...inbound, id: `later_${i}`, ...m }))],
+        messages: [{ ...inbound, time: opts.receivedAt ?? new Date() }, ...(opts.later ?? []).map((m, i) => ({ ...inbound, id: `later_${i}`, ...m }))],
       }),
       hasReplyTo: async () => false,
       countAgentRepliesSince: async () => 0,
       appendAgentReply: opts.append ?? (async () => 'msg_reply'),
-      setStatus: async () => true,
+      setStatus: async (_w, _c, status) => {
+        statuses.push(status);
+        return true;
+      },
     },
     profiles: { findByWorkspace: async () => profile },
     leads: { capture: async () => null, ownerEmail: async () => 'owner@example.test' },
@@ -84,7 +90,7 @@ function setup(opts: {
     },
     env: {},
   });
-  return { service, sent, alerts, events };
+  return { service, sent, alerts, events, statuses };
 }
 
 const sendFails = async (): Promise<MessagingSendResult> => ({ success: false, message: 'Meta 500' });
@@ -171,5 +177,73 @@ describe('ChannelAgentService.processInbound', () => {
   it('still answers when the later outbound message is the agent answering an earlier one', async () => {
     const t = setup({ later: [{ direction: 'outbound', body: 'שלום', metadata: { author: 'agent' } }] });
     expect(await t.service.processInbound(ref, 0)).toMatchObject({ status: 'replied' });
+  });
+});
+
+describe('ChannelAgentService.processInbound after the worker stopped in the middle', () => {
+  const interrupted = { interruptions: 1, sendStarted: false };
+  const maybeSent = { interruptions: 1, sendStarted: true };
+
+  it('announces the send right before it, so a stop in between can be recognised', async () => {
+    const t = setup();
+    let sentWhenAnnounced = -1;
+    await t.service.processInbound(ref, 0, {
+      onSending: async () => {
+        sentWhenAnnounced = t.sent.length;
+      },
+    });
+    expect(sentWhenAnnounced).toBe(0);
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('answers when nothing was sent before the stop', async () => {
+    const t = setup();
+    expect(await t.service.processInbound(ref, 0, interrupted)).toMatchObject({ status: 'replied' });
+    expect(t.alerts).toEqual([]);
+  });
+
+  it('does not send twice when the reply may already be out: the owner is told', async () => {
+    const t = setup();
+    expect(await t.service.processInbound(ref, 0, maybeSent)).toMatchObject({ status: 'failed' });
+    expect(t.sent).toEqual([]);
+    expect(t.alerts).toHaveLength(1);
+    expect(t.alerts[0]?.subject).toBe('ייתכן שלקוח לא קיבל תשובה');
+    expect(t.events.map((e) => e.type)).toEqual(['message.failed']);
+  });
+
+  it('tells the owner instead of answering a message that waited over an hour', async () => {
+    const t = setup({ receivedAt: new Date(Date.now() - 61 * 60_000) });
+    expect(await t.service.processInbound(ref, 0, interrupted)).toMatchObject({ status: 'failed' });
+    expect(t.sent).toEqual([]);
+    expect(t.alerts).toHaveLength(1);
+  });
+
+  it('tells the owner when the same message keeps stopping the worker', async () => {
+    const t = setup();
+    const out = await t.service.processInbound(ref, 0, { interruptions: MAX_INTERRUPTIONS + 1, sendStarted: false });
+    expect(out).toMatchObject({ status: 'failed' });
+    expect(t.sent).toEqual([]);
+    expect(t.alerts).toHaveLength(1);
+  });
+
+  it('stays quiet when a person already answered', async () => {
+    const t = setup({ later: [{ direction: 'outbound', body: 'פתוחים עד 18', metadata: {} }] });
+    expect(await t.service.processInbound(ref, 0, maybeSent)).toEqual({ status: 'skipped', reason: 'already_replied' });
+    expect(t.alerts).toEqual([]);
+  });
+
+  it('stays quiet about an old message when the agent is off', async () => {
+    const t = setup({ enabled: false, receivedAt: new Date(Date.now() - 61 * 60_000) });
+    expect(await t.service.processInbound(ref, 0, interrupted)).toMatchObject({ status: 'skipped' });
+    expect(t.alerts).toEqual([]);
+  });
+
+  it('finishes the handoff when the reply was saved but the owner was not told', async () => {
+    const saved = { author: 'agent', replyTo: 'msg_1', handoff: true, grounded: false, lead: {} };
+    const t = setup({ later: [{ direction: 'outbound', body: 'אעביר לבעל העסק', metadata: saved }] });
+    expect(await t.service.processInbound(ref, 0, maybeSent)).toMatchObject({ status: 'replied', handoff: true });
+    expect(t.sent).toEqual([]);
+    expect(t.statuses).toEqual(['handoff']);
+    expect(t.alerts.map((a) => a.subject)).toEqual(['לקוח מחכה לתשובה ממך']);
   });
 });

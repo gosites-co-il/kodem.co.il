@@ -14,6 +14,8 @@ async function bootstrap() {
   ]);
 
   const app = await NestFactory.create(AppModule);
+  // A deploy sends SIGTERM: finish the event in work before exiting.
+  app.enableShutdownHooks();
   const globalPrefix = 'worker';
   app.setGlobalPrefix(globalPrefix);
   const port = process.env.WORKER_PORT || 3334;

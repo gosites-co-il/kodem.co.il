@@ -56,6 +56,7 @@ describe('OpenAiCompatibleLLMProvider', () => {
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer secret' }),
+        signal: expect.any(AbortSignal),
       }),
     );
     const calls = fetchImpl.mock.calls as unknown as Array<[string, { body: string }]>;

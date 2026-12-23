@@ -17,6 +17,7 @@ import {
   BusinessProfileRepository,
   ConversationAgentRepository,
   PrismaEventStore,
+  type AgentThread,
 } from '@kodem/database';
 import { AgentEngine } from '@kodem/engines/agent';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
@@ -34,8 +35,17 @@ export const AGENT_MAX_REPLIES_PER_HOUR = 20;
 /** Wait before each retry of a reply that could not be sent. After the last one the owner is told. */
 export const REPLY_RETRY_DELAYS_MS: readonly number[] = [10_000, 60_000, 300_000];
 
+/** After this many stops in the middle of the same message, the owner is told instead of trying again. */
+export const MAX_INTERRUPTIONS = 3;
+
+/** An interrupted message older than this is not answered automatically: the owner is told. */
+const MAX_LATE_REPLY_MS = 60 * 60_000;
+
 /** The customer already got the reply; only the bookkeeping failed. Must not be retried. */
 class AfterSendError extends Error {}
+
+/** The worker stopped in the middle and answering now is not safe, so a person should look. */
+class InterruptedReplyError extends Error {}
 
 export type AgentSender = (
   workspaceId: WorkspaceId,
@@ -58,6 +68,15 @@ export interface InboundMessageRef {
   workspaceId: WorkspaceId;
   conversationId: string;
   messageId: string;
+}
+
+/** What is known about earlier attempts that stopped in the middle. */
+export interface ReplyRecovery {
+  interruptions?: number;
+  /** The last attempt got as far as sending, so the customer may have the reply. */
+  sendStarted?: boolean;
+  /** Called right before the reply goes out. */
+  onSending?: () => Promise<void>;
 }
 
 type Deps = {
@@ -110,6 +129,16 @@ export function leadIsReady(
   return Boolean(need && (name || phone || channel === 'whatsapp'));
 }
 
+/** The parts of a reply that decide what happens after it was sent. */
+type SavedReply = Pick<AgentTurnResult, 'handoff' | 'grounded' | 'lead'>;
+
+function savedLead(value: unknown): AgentTurnResult['lead'] {
+  if (typeof value !== 'object' || value === null) return {};
+  const lead = value as Record<string, unknown>;
+  const text = (key: string) => (typeof lead[key] === 'string' ? (lead[key] as string) : undefined);
+  return { name: text('name'), phone: text('phone'), need: text('need') };
+}
+
 /** The customer's id in the channel: thread keys are "<account>:<customer>". */
 export function recipientFromThreadKey(threadKey: string): string {
   const index = threadKey.indexOf(':');
@@ -132,14 +161,23 @@ export class ChannelAgentService {
   /**
    * One attempt to answer, given how many already failed. A failure before the
    * customer got the reply is retried later; after the last retry the owner is
-   * told, so a customer is never left waiting silently.
+   * told, so a customer is never left waiting silently. The same holds when the
+   * worker stopped in the middle and it is not safe to answer now.
    */
-  async processInbound(ref: InboundMessageRef, failedAttempts: number): Promise<InboundAttemptOutcome> {
+  async processInbound(
+    ref: InboundMessageRef,
+    failedAttempts: number,
+    recovery: ReplyRecovery = {},
+  ): Promise<InboundAttemptOutcome> {
     try {
-      return await this.handleInbound(ref);
+      return await this.handleInbound(ref, recovery);
     } catch (err) {
       const error = err instanceof Error ? err.message : 'Unknown error';
       if (err instanceof AfterSendError) return { status: 'failed', error };
+      if (err instanceof InterruptedReplyError) {
+        await this.reportUnanswered(ref, error, true);
+        return { status: 'failed', error };
+      }
       const delayMs = REPLY_RETRY_DELAYS_MS[failedAttempts];
       if (delayMs !== undefined) return { status: 'retry', delayMs, error };
       await this.reportUnanswered(ref, error);
@@ -147,7 +185,7 @@ export class ChannelAgentService {
     }
   }
 
-  async handleInbound(ref: InboundMessageRef): Promise<ChannelAgentOutcome> {
+  async handleInbound(ref: InboundMessageRef, recovery: ReplyRecovery = {}): Promise<ChannelAgentOutcome> {
     const { workspaceId, conversationId, messageId } = ref;
     const d = this.deps;
 
@@ -156,6 +194,12 @@ export class ChannelAgentService {
     const index = thread.messages.findIndex((m) => m.id === messageId);
     const message = thread.messages[index];
     if (!message || message.direction !== 'inbound') return { status: 'skipped', reason: 'not_inbound' };
+
+    const interruptions = recovery.interruptions ?? 0;
+    if (interruptions > 0) {
+      const resumed = await this.finishSavedReply(ref, thread, message.body);
+      if (resumed) return resumed;
+    }
 
     // Several quick messages: answer once, to the latest one.
     const newerInbound = thread.messages.slice(index + 1).some((m) => m.direction === 'inbound');
@@ -166,6 +210,10 @@ export class ChannelAgentService {
       .slice(index + 1)
       .some((m) => m.direction === 'outbound' && m.metadata['author'] !== 'agent');
     if (personReplied) return { status: 'skipped', reason: 'already_replied' };
+
+    if (interruptions > 0 && recovery.sendStarted) {
+      throw new InterruptedReplyError('Stopped while sending; the reply may have been sent');
+    }
 
     const settings = await d.settings.find(workspaceId);
     const gate = agentGate({
@@ -185,10 +233,18 @@ export class ChannelAgentService {
       return { status: 'skipped', reason: 'already_replied' };
     }
 
+    if (interruptions > MAX_INTERRUPTIONS) {
+      throw new InterruptedReplyError(`Stopped ${interruptions} times while answering`);
+    }
+    if (interruptions > 0 && d.now().getTime() - message.time.getTime() > MAX_LATE_REPLY_MS) {
+      throw new InterruptedReplyError('Stopped while answering; the message is too old to answer now');
+    }
+
     const handoffMessage = handoffMessageFor(settings);
     const result = await this.decide(ref, thread.messages.slice(0, index), message, handoffMessage, settings.approvedOnly);
 
     const to = recipientFromThreadKey(thread.conversation.externalThreadKey);
+    await recovery.onSending?.();
     const sent = await d.send(workspaceId, channel, to, result.reply);
     if (!sent.success) throw new Error(sent.message ?? 'Agent reply could not be sent');
 
@@ -197,6 +253,28 @@ export class ChannelAgentService {
     } catch (err) {
       throw new AfterSendError(err instanceof Error ? err.message : 'Recording the reply failed');
     }
+  }
+
+  /**
+   * The worker stopped after saving the reply: do what was left (handoff, lead,
+   * telling the owner). Repeating a finished part is harmless.
+   */
+  private async finishSavedReply(
+    ref: InboundMessageRef,
+    thread: AgentThread,
+    customerText: string,
+  ): Promise<ChannelAgentOutcome | null> {
+    const saved = thread.messages.find(
+      (m) => m.direction === 'outbound' && m.metadata['author'] === 'agent' && m.metadata['replyTo'] === ref.messageId,
+    );
+    const { channel, externalThreadKey, leadId } = thread.conversation;
+    if (!saved || !isAgentChannel(channel)) return null;
+    const result = {
+      handoff: saved.metadata['handoff'] === true,
+      grounded: saved.metadata['grounded'] === true,
+      lead: savedLead(saved.metadata['lead']),
+    };
+    return this.followUpReply(ref, channel, recipientFromThreadKey(externalThreadKey), customerText, result, saved.id, Boolean(leadId));
   }
 
   /** Everything that follows a delivered reply: save it, emit, open the lead, tell the owner. */
@@ -210,9 +288,8 @@ export class ChannelAgentService {
     hasLead: boolean,
   ): Promise<ChannelAgentOutcome> {
     const { workspaceId, conversationId, messageId } = ref;
-    const d = this.deps;
 
-    const replyId = await d.threads.appendAgentReply(workspaceId, conversationId, {
+    const replyId = await this.deps.threads.appendAgentReply(workspaceId, conversationId, {
       body: result.reply,
       externalMessageId,
       metadata: {
@@ -224,6 +301,20 @@ export class ChannelAgentService {
         lead: result.lead,
       },
     });
+    return this.followUpReply(ref, channel, to, customerText, result, replyId, hasLead);
+  }
+
+  private async followUpReply(
+    ref: InboundMessageRef,
+    channel: AgentChannel,
+    to: string,
+    customerText: string,
+    result: SavedReply,
+    replyId: string,
+    hasLead: boolean,
+  ): Promise<ChannelAgentOutcome> {
+    const { workspaceId, conversationId, messageId } = ref;
+    const d = this.deps;
     if (result.handoff) await d.threads.setStatus(workspaceId, conversationId, 'handoff');
 
     await d.emit({
@@ -246,8 +337,8 @@ export class ChannelAgentService {
     return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId, leadCreated };
   }
 
-  /** All retries failed: tell the owner and record it. Each part is best effort. */
-  private async reportUnanswered(ref: InboundMessageRef, error: string): Promise<void> {
+  /** The customer may be left without an answer: tell the owner and record it. Each part is best effort. */
+  private async reportUnanswered(ref: InboundMessageRef, error: string, interrupted = false): Promise<void> {
     const { workspaceId, conversationId, messageId } = ref;
     const d = this.deps;
     const thread = await d.threads.loadThread(workspaceId, conversationId).catch(() => null);
@@ -257,7 +348,7 @@ export class ChannelAgentService {
     try {
       const to = await d.leads.ownerEmail(workspaceId);
       if (to) {
-        await d.notify(unansweredEmail(to, { workspaceId, conversationId, channel, message: customerText, env: d.env }));
+        await d.notify(unansweredEmail(to, { workspaceId, conversationId, channel, message: customerText, interrupted, env: d.env }));
       }
     } catch (err) {
       console.error('[agent] unanswered-customer notification failed', err);
@@ -292,7 +383,7 @@ export class ChannelAgentService {
     ref: InboundMessageRef,
     channel: AgentChannel,
     recipient: string,
-    result: AgentTurnResult,
+    result: SavedReply,
     hasLead: boolean,
   ): Promise<boolean> {
     const d = this.deps;

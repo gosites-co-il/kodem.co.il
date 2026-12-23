@@ -65,8 +65,26 @@ export function handoffEmail(to: string, about: About & { message: string }): No
   );
 }
 
-/** Every attempt to send the agent's reply failed. */
-export function unansweredEmail(to: string, about: About & { message: string }): NotificationPayload {
+/**
+ * The agent's reply did not reach the customer. `interrupted` when the system
+ * stopped in the middle, so it is not known whether the reply went out.
+ */
+export function unansweredEmail(
+  to: string,
+  about: About & { message: string; interrupted?: boolean },
+): NotificationPayload {
+  if (about.interrupted) {
+    return email(
+      to,
+      'ייתכן שלקוח לא קיבל תשובה',
+      about,
+      [
+        `לקוח כתב לך${from(about)}. המערכת נעצרה באמצע הטיפול בהודעה, ולא ידוע אם התשובה הגיעה אליו. כדאי לענות לו ישירות.`,
+        about.message.trim() ? 'זו ההודעה שלו:' : NO_TEXT,
+      ],
+      about.message,
+    );
+  }
   return email(
     to,
     'לקוח לא קיבל תשובה: השליחה נכשלה',

@@ -1,5 +1,6 @@
 import { META_GRAPH_BASE, parseMetaError } from './oauth';
 import { listFacebookPages } from './pages';
+import { META_SEND_TIMEOUT_MS } from './send-timeout';
 
 export interface MetaInstagramAccount {
   igUserId: string;
@@ -97,6 +98,7 @@ export async function instagramSendText(
       message: { text: text.trim() || ' ' },
       access_token: pageAccessToken,
     }),
+    signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(

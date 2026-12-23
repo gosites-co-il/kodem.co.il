@@ -305,6 +305,12 @@ model Event {
   failedAttempts Int       @default(0)
   /// A retry is not picked up before this time.
   nextAttemptAt  DateTime?
+  /// Last sign of life from the worker that is processing the event.
+  claimedAt      DateTime?
+  /// Times a worker stopped in the middle and the event went back to the queue.
+  interruptions  Int       @default(0)
+  /// Set right before a customer message goes out. Still set after a stop means it may have been sent.
+  sendStartedAt  DateTime?
 
   workspace Workspace @relation(fields: [workspaceId], references: [id])
 

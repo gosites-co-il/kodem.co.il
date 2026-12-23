@@ -189,6 +189,11 @@ export class WorkspaceRepository {
   }
 }
 
+/** An event with no sign of life for this long lost its worker. */
+const CLAIM_LEASE_MS = 2 * 60_000;
+/** For events taken by a worker version that did not record `claimedAt`. */
+const UNKNOWN_CLAIM_MS = 10 * 60_000;
+
 export class PrismaEventStore implements EventStore {
   private readonly db = getPrismaClient();
 
@@ -211,11 +216,38 @@ export class PrismaEventStore implements EventStore {
     return rows.map(mapEventRowToDomain);
   }
 
-  async markProcessing(id: string): Promise<void> {
-    await this.db.event.update({
-      where: { id },
-      data: { status: 'processing' },
+  async claim(id: string): Promise<boolean> {
+    const taken = await this.db.event.updateMany({
+      where: { id, status: 'pending' },
+      data: { status: 'processing', claimedAt: new Date() },
     });
+    return taken.count === 1;
+  }
+
+  async renewClaim(id: string): Promise<void> {
+    await this.db.event.updateMany({
+      where: { id, status: 'processing' },
+      data: { claimedAt: new Date() },
+    });
+  }
+
+  async markSending(id: string): Promise<void> {
+    await this.db.event.update({ where: { id }, data: { sendStartedAt: new Date() } });
+  }
+
+  async requeueInterrupted(): Promise<number> {
+    const now = Date.now();
+    const result = await this.db.event.updateMany({
+      where: {
+        status: 'processing',
+        OR: [
+          { claimedAt: { lt: new Date(now - CLAIM_LEASE_MS) } },
+          { claimedAt: null, occurredAt: { lt: new Date(now - UNKNOWN_CLAIM_MS) } },
+        ],
+      },
+      data: { status: 'pending', claimedAt: null, nextAttemptAt: null, interruptions: { increment: 1 } },
+    });
+    return result.count;
   }
 
   async markCompleted(id: string): Promise<void> {
@@ -235,7 +267,7 @@ export class PrismaEventStore implements EventStore {
   async scheduleRetry(id: string, error: string, at: Date): Promise<void> {
     await this.db.event.update({
       where: { id },
-      data: { status: 'pending', error, nextAttemptAt: at, failedAttempts: { increment: 1 } },
+      data: { status: 'pending', error, nextAttemptAt: at, sendStartedAt: null, failedAttempts: { increment: 1 } },
     });
   }
 

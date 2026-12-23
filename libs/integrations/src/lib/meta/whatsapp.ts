@@ -1,4 +1,5 @@
 import { META_GRAPH_BASE, parseMetaError } from './oauth';
+import { META_SEND_TIMEOUT_MS } from './send-timeout';
 
 export interface MetaWhatsAppPhoneNumber {
   phoneNumberId: string;
@@ -141,6 +142,7 @@ export async function whatsappSendText(
       type: 'text',
       text: { body: text.trim() || ' ' },
     }),
+    signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(
