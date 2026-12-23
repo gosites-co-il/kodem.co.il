@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { TelegramInboundMessage } from '@kodem/integrations';
+import { telegramExternalMessageId, type TelegramInboundMessage } from '@kodem/integrations';
 import type { TelegramWebhookTarget } from '@kodem/platform/connections';
 import { ConversationIngestService } from '@kodem/modules/conversations';
 
@@ -21,7 +21,7 @@ export async function ingestTelegramMessage(
     channel: 'telegram',
     // "<bot>:<chat>": the agent replies to the part after the colon.
     externalThreadKey: `${target.botId}:${message.chatId}`,
-    externalMessageId: message.messageId,
+    externalMessageId: telegramExternalMessageId(target.botId, message.messageId),
     direction: 'inbound',
     body: message.body,
     messageType: message.messageType,

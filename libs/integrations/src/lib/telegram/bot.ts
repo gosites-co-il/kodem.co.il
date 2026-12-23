@@ -78,6 +78,14 @@ export async function telegramDeleteWebhook(token: string, fetchImpl?: typeof fe
   await callTelegram<boolean>(token, 'deleteWebhook', {}, fetchImpl);
 }
 
+/**
+ * A message id that is unique in a workspace. Telegram numbers messages per
+ * bot, so two bots (or a replaced one) repeat the same numbers.
+ */
+export function telegramExternalMessageId(botId: string, messageId: string): string {
+  return `${botId}:${messageId}`;
+}
+
 export async function telegramSendText(
   token: string,
   chatId: string,
@@ -90,7 +98,9 @@ export async function telegramSendText(
     { chat_id: chatId, text: text.slice(0, 4096) },
     fetchImpl,
   );
-  return { messageId: String(sent.message_id) };
+  // A bot token is "<bot id>:<secret>".
+  const botId = token.trim().split(':')[0] ?? '';
+  return { messageId: telegramExternalMessageId(botId, String(sent.message_id)) };
 }
 
 export interface TelegramInboundMessage {

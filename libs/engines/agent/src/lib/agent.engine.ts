@@ -50,6 +50,13 @@ const TOPIC_PATTERNS: ReadonlyArray<[FallbackTopic, RegExp]> = [
   ['policies', /ביטול|החזר|החלפה|אחריות|משלוח|refund|cancel|shipping/i],
 ];
 
+/** What Telegram sends when a customer presses the bot's start button. */
+const START_COMMAND = /^\/start(?:\s|$)/i;
+
+/** The whole message is a greeting; a question after it is answered as a question. */
+const GREETING_PATTERN =
+  /^(?:(?:היי+|הי|שלום|אהלן|בוקר טוב|צהריים טובים|ערב טוב|מה נשמע|מה שלומ(?:ך|כם)|מה קורה|לכם|לך|hello|hi|hey)(?!\p{L})[^\p{L}\p{N}]*)+$/iu;
+
 const HANDOFF_PATTERN = /נציג|בן אדם|אדם אמיתי|לדבר עם מישהו|תתקשרו|שיחזרו|human|agent/i;
 
 // ---------------------------------------------------------------------------
@@ -161,6 +168,17 @@ function contactLine(input: AgentTurnInput): string {
     : 'בעל העסק יחזור אליכם בהקדם.';
 }
 
+function greeting(input: AgentTurnInput): Omit<AgentTurnResult, 'lead' | 'source'> {
+  return {
+    reply: `שלום! כאן הסוכן של ${input.business.name}. במה אפשר לעזור?`,
+    answered: true,
+    missingTopics: [],
+    handoff: false,
+    grounded: true,
+    sources: [],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Fallback answerer
 // ---------------------------------------------------------------------------
@@ -173,6 +191,8 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
   ];
   const lead = extractLeadDetails(customerTexts);
   const base = { lead, source: 'fallback' as const };
+
+  if (START_COMMAND.test(message)) return { ...base, ...greeting(input) };
 
   if (HANDOFF_PATTERN.test(message)) {
     return {
@@ -226,17 +246,7 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
     };
   }
 
-  if (!topics.length && /^(היי|הי|שלום|בוקר טוב|ערב טוב|hello|hi)\b/i.test(message)) {
-    return {
-      ...base,
-      reply: `שלום! כאן הסוכן של ${input.business.name}. במה אפשר לעזור?`,
-      answered: true,
-      missingTopics: [],
-      handoff: false,
-      grounded: true,
-      sources: [],
-    };
-  }
+  if (GREETING_PATTERN.test(message)) return { ...base, ...greeting(input) };
 
   return {
     ...base,
@@ -398,7 +408,8 @@ export class AgentEngine {
       history: raw.history.slice(-AGENT_MAX_HISTORY),
     };
     const fallback = fallbackReply(input);
-    if (isStubLLM(this.llm)) return fallback;
+    // A start button is not a question; the model could take it for an unknown one.
+    if (isStubLLM(this.llm) || START_COMMAND.test(input.message)) return fallback;
 
     const messages: LLMMessage[] = [
       { role: 'system', content: systemPrompt(input) },

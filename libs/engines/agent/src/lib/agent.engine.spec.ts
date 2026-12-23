@@ -42,6 +42,25 @@ const fake = (reply: string | Error): LLMProvider => ({
   },
 });
 
+describe('opening a conversation', () => {
+  const guess = fake('{"kind":"unknown","reply":"לא יודע"}');
+
+  it.each(['/start', '/start promo_1'])('greets on the Telegram start button, with or without AI: %s', async (text) => {
+    for (const llm of [stub, guess]) {
+      const res = await new AgentEngine(llm).reply(input(text));
+      expect(res).toMatchObject({ handoff: false, reply: 'שלום! כאן הסוכן של מספרת דנה. במה אפשר לעזור?' });
+    }
+  });
+
+  it.each(['שלום', 'היי', 'היי!', 'שלום לכם', 'בוקר טוב 🙂', 'היי, מה נשמע?', 'hello'])('answers a greeting: %s', (text) => {
+    expect(fallbackReply(input(text))).toMatchObject({ handoff: false, grounded: true });
+  });
+
+  it.each(['שלום, יש לכם חניה לנכים?', 'hi, do you have parking?', 'שלומי'])('does not treat a question or a name as a greeting: %s', (text) => {
+    expect(fallbackReply(input(text)).handoff).toBe(true);
+  });
+});
+
 describe('fallback answerer', () => {
   it('answers hours and prices from knowledge', () => {
     expect(fallbackReply(input('מתי אתם פתוחים?')).reply).toContain('09:00–18:00');

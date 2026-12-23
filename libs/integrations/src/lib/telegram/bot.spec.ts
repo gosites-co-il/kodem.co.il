@@ -1,6 +1,7 @@
 import {
   isTelegramBotToken,
   parseTelegramUpdate,
+  telegramExternalMessageId,
   telegramGetMe,
   telegramSendText,
   telegramSetWebhook,
@@ -44,7 +45,7 @@ describe('telegram bot api', () => {
 
   it('sends text to a chat', async () => {
     const f = fakeFetch({ message_id: 7 });
-    await expect(telegramSendText(TOKEN, '555', 'שלום', f.impl)).resolves.toEqual({ messageId: '7' });
+    await expect(telegramSendText(TOKEN, '555', 'שלום', f.impl)).resolves.toEqual({ messageId: '123456789:7' });
     expect(f.calls[0].body).toEqual({ chat_id: '555', text: 'שלום' });
   });
 });
@@ -75,5 +76,16 @@ describe('parseTelegramUpdate', () => {
     expect(parseTelegramUpdate({ message: { ...base, sticker: {} } })).toBeNull();
     expect(parseTelegramUpdate({ edited_message: {} })).toBeNull();
     expect(parseTelegramUpdate(null)).toBeNull();
+  });
+});
+
+describe('telegramExternalMessageId', () => {
+  it('keeps messages of two bots apart: each bot numbers its messages from 1', () => {
+    expect(telegramExternalMessageId('111', '5')).not.toBe(telegramExternalMessageId('222', '5'));
+  });
+
+  it('gives sent and received messages of one bot the same kind of id', async () => {
+    const sent = await telegramSendText(TOKEN, '555', 'שלום', fakeFetch({ message_id: 7 }).impl);
+    expect(sent.messageId).toBe(telegramExternalMessageId('123456789', '7'));
   });
 });
