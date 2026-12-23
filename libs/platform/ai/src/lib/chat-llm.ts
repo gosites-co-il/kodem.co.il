@@ -9,7 +9,7 @@ const PRESETS: Record<AiChatProviderId, { base: string; model: string }> = {
   openai: { base: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
   gemini: {
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
   },
   grok: { base: 'https://api.x.ai/v1', model: 'grok-3-mini' },
   nvidia: {
