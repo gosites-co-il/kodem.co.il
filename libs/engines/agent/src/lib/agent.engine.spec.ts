@@ -61,6 +61,46 @@ describe('fallback answerer', () => {
     expect(res.reply).toContain('03-5555555');
   });
 
+  describe('location', () => {
+    const business = { ...input('').business, addresses: ['הרצל 12, חיפה'] };
+    const areas = { ...knowledge, serviceAreas: [own('הקריות')] };
+
+    it.each(['איפה אתם נמצאים?', 'מה הכתובת?', 'איך מגיעים אליכם?', 'באיזה אזור אתם נמצאים?', 'where are you located?'])(
+      'gives the address: %s',
+      (question) => {
+        for (const known of [knowledge, areas]) {
+          const res = fallbackReply(input(question, { business, knowledge: known }));
+          expect(res).toMatchObject({ answered: true, handoff: false, grounded: true, sources: ['addresses'] });
+          expect(res.reply).toContain('הרצל 12, חיפה');
+        }
+      },
+    );
+
+    it('gives every address', () => {
+      const two = { ...business, addresses: ['הרצל 12, חיפה', 'אלנבי 5, תל אביב'] };
+      const { reply } = fallbackReply(input('איפה אתם?', { business: two }));
+      expect(reply).toContain('הרצל 12, חיפה');
+      expect(reply).toContain('אלנבי 5, תל אביב');
+    });
+
+    it.each(['אתם מגיעים לחיפה?', 'לאיפה אתם מגיעים?', 'באילו אזורים אתם עובדים?'])(
+      'does not take the address for a service area: %s',
+      (question) => {
+        expect(fallbackReply(input(question, { business }))).toMatchObject({ handoff: true, missingTopics: ['serviceAreas'] });
+        expect(fallbackReply(input(question, { business, knowledge: areas })).reply).toContain('הקריות');
+      },
+    );
+
+    it.each(['איפה אפשר לחנות?', 'מה כתובת המייל שלכם?'])('does not answer something else with the address: %s', (question) => {
+      expect(fallbackReply(input(question, { business, knowledge: areas })).handoff).toBe(true);
+    });
+
+    it('says which areas are served when there is no address', () => {
+      expect(fallbackReply(input('איפה אתם נמצאים?', { knowledge: areas })).reply).toContain('הקריות');
+      expect(fallbackReply(input('איפה אתם נמצאים?'))).toMatchObject({ handoff: true, missingTopics: ['serviceAreas'] });
+    });
+  });
+
   it('hands off when the customer asks for a person', () => {
     expect(fallbackReply(input('אפשר לדבר עם נציג?')).handoff).toBe(true);
   });

@@ -33,11 +33,19 @@ const KNOWLEDGE_TOPICS: readonly KnowledgeTopic[] = [
   'paymentMethods',
 ];
 
-/** Customer phrasing that points at a knowledge topic. */
-const TOPIC_PATTERNS: ReadonlyArray<[KnowledgeTopic, RegExp]> = [
+/** What the keyword answerer can answer: knowledge topics, and where the business is. */
+type FallbackTopic = KnowledgeTopic | 'addresses';
+
+/** Customer phrasing that points at a topic. */
+const TOPIC_PATTERNS: ReadonlyArray<[FallbackTopic, RegExp]> = [
   ['openingHours', /שעות|פתוחים|פתוח|סגורים|מתי|באיזה יום|בשבת|ביום ו|open|hours/i],
   ['pricing', /מחיר|עולה|עלות|כמה זה|תעריף|₪|שקל|price|cost/i],
-  ['serviceAreas', /איפה|אזור|מגיעים|כתובת|נמצאים|משלוח ל|where|area/i],
+  // Where the business is, as opposed to where it comes to.
+  [
+    'addresses',
+    /איפה (?:אתם(?! (?:מגיעים|נותנים|עובדים|משרתים|עושים|שולחים))|העסק|החנות|הסניף|המקום|המשרד|זה)|כתובת(?! ה?(?:מייל|אימייל|דוא|אתר))|אתם נמצאים|איך (?:מגיעים|להגיע)|where are you|(?<!e-?mail )address/i,
+  ],
+  ['serviceAreas', /אזור(?!.*נמצאים)|(?<!איך )מגיעים|איפה אתם (?:נותנים|עובדים|משרתים|עושים|שולחים)|משלוח ל|\barea/i],
   ['paymentMethods', /תשלום|לשלם|אשראי|ביט|פייבוקס|מזומן|תשלומים|pay/i],
   ['policies', /ביטול|החזר|החלפה|אחריות|משלוח|refund|cancel|shipping/i],
 ];
@@ -96,7 +104,7 @@ function formatPriceItem(item: BusinessKnowledge['pricing'][number]['value']): s
   return `${item.item}: ${price}`;
 }
 
-function topicAnswer(input: AgentTurnInput, topic: KnowledgeTopic): string | undefined {
+function topicAnswer(input: AgentTurnInput, topic: FallbackTopic): string | undefined {
   const k = input.knowledge;
   switch (topic) {
     case 'openingHours':
@@ -108,8 +116,13 @@ function topicAnswer(input: AgentTurnInput, topic: KnowledgeTopic): string | und
     }
     case 'serviceAreas': {
       const areas = k.serviceAreas.map((a) => a.value);
-      if (areas.length) return `אנחנו משרתים את ${areas.join(', ')}.`;
-      return input.business.addresses[0] ? `אנחנו נמצאים ב${input.business.addresses[0]}.` : undefined;
+      return areas.length ? `אנחנו משרתים את ${areas.join(', ')}.` : undefined;
+    }
+    case 'addresses': {
+      const { addresses } = input.business;
+      return addresses.length
+        ? `${addresses.length > 1 ? 'הכתובות שלנו' : 'הכתובת שלנו'}: ${addresses.join('; ')}`
+        : undefined;
     }
     case 'paymentMethods': {
       const methods = k.paymentMethods.map((m) => m.value);
@@ -178,11 +191,15 @@ export function fallbackReply(input: AgentTurnInput): AgentTurnResult {
     return { ...base, reply: faq, answered: true, missingTopics: [], handoff: false, grounded: true, sources: ['faqs'] };
   }
 
-  const topics = TOPIC_PATTERNS.filter(([, re]) => re.test(message)).map(([t]) => t);
+  // A business without an address, such as one that comes to the customer, says where it works.
+  const asked = TOPIC_PATTERNS.filter(([, re]) => re.test(message)).map(([topic]): FallbackTopic =>
+    topic === 'addresses' && !input.business.addresses.length ? 'serviceAreas' : topic,
+  );
+  const topics = [...new Set(asked)];
   const found = topics
     .map((topic) => ({ topic, text: topicAnswer(input, topic) }))
-    .filter((a): a is { topic: KnowledgeTopic; text: string } => Boolean(a.text));
-  const missing = topics.filter((t) => !hasTopic(input.knowledge, t));
+    .filter((a): a is { topic: FallbackTopic; text: string } => Boolean(a.text));
+  const missing = topics.filter((t): t is KnowledgeTopic => t !== 'addresses' && !hasTopic(input.knowledge, t));
   // Every topic asked about must be covered: a partial answer is not certain.
   if (found.length && missing.length === 0) {
     return {
