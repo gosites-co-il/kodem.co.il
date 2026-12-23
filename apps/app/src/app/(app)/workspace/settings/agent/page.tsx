@@ -171,7 +171,7 @@ export default function SettingsAgentPage() {
                 />
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs text-muted-foreground">
-                    {handoff.trim() ? `${handoff.length}/${HANDOFF_MAX}` : 'ריק: תישלח ההודעה המוצגת'}
+                    {handoff.trim() ? `${handoff.length}/${HANDOFF_MAX}` : 'ריק: תישלח ההודעה המוצגת, ולבקשות אישור שהבקשה נרשמה'}
                   </span>
                   <div className="flex items-center gap-3">
                     {saved ? (

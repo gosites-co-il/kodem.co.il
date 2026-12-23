@@ -80,6 +80,8 @@ Every knowledge item carries `value`, `source`, `confidence`, `verified` and `up
 7. **Certainty rule.** A factual answer must cite at least one source the business has. Instructions are not a source. Numbers in the reply, such as prices, hours and phones, must appear in the facts (`grounding.ts`). Otherwise the customer gets the handoff message.
 8. **Send, then record.** The reply is saved with its sources and missing topics, `message.sent` is emitted, and the lead is created or completed.
 
+**A request instead of a question** (`isRequest` in `agent.engine.ts`, by rules) gets `REQUEST_HANDOFF_MESSAGE` when the Agent cannot help, unless the owner wrote a handoff text. The customer's words become the lead's need.
+
 **After a handoff** the reply also asks for whichever of full name, phone and email Kodem does not have (`customer-details.ts`), once per conversation, and saves `askedDetails` on the message. While the last outbound message is that request, an answer with the details is saved to the lead and contact and thanked, and whatever is still missing is asked for, although the conversation is handed off. The owner is emailed once there is a phone, and when everything asked for has arrived. A single word counts as a name when the customer writes it, but a one-word channel name is asked about. Reading the details uses rules, not the model. Any other message stays with the person.
 
 If there is no AI key, the `ai_requests` quota is used up, or the model fails, a keyword answerer replies from the same facts.

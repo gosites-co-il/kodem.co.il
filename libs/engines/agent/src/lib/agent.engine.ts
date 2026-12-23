@@ -2,6 +2,7 @@ import {
   AGENT_MAX_HISTORY,
   AGENT_MAX_MESSAGE_LENGTH,
   DEFAULT_HANDOFF_MESSAGE,
+  REQUEST_HANDOFF_MESSAGE,
   extractJson,
   isStubLLM,
   type AgentLeadDetails,
@@ -69,6 +70,14 @@ const NAME_PATTERN = /(?:קוראים לי|שמי|השם שלי|my name is)\s+([
 /** The customer wants something from the business, not just information. */
 const INTENT_PATTERN =
   /רוצה|רוצים|מחפש|מחפשת|מחפשים|צריך|צריכה|צריכים|מעוניין|מעוניינת|מעוניינים|לקבוע|להזמין|הזמנה|הצעת מחיר|תור |תור$|לתאם|פגישה|interested|looking for|need|book|quote/i;
+
+/** Wants information, or does not want something: not a request to pass on. */
+const NOT_A_REQUEST = /\?|לדעת|לברר|לשאול|להבין|(?<!\p{L})(?:לא|אין)(?!\p{L})|\b(?:not|don't|know|ask)\b/iu;
+
+/** The customer asks the business for something, and does not ask a question. */
+function isRequest(message: string): boolean {
+  return INTENT_PATTERN.test(message) && !NOT_A_REQUEST.test(message);
+}
 
 /** Deterministic lead details from the customer's own words. */
 export function extractLeadDetails(customerTexts: string[]): AgentLeadDetails {
@@ -397,7 +406,15 @@ export class AgentEngine {
 
   /** Reply with the certainty rule applied. */
   async reply(raw: AgentTurnInput, handoffMessage = DEFAULT_HANDOFF_MESSAGE): Promise<AgentTurnResult> {
-    return applyCertaintyRule(await this.draft(raw), handoffMessage);
+    const result = applyCertaintyRule(await this.draft(raw), handoffMessage);
+    const message = raw.message.trim();
+    if (!result.handoff || !isRequest(message)) return result;
+    return {
+      ...result,
+      // A text the owner wrote is sent as it is.
+      reply: handoffMessage === DEFAULT_HANDOFF_MESSAGE ? REQUEST_HANDOFF_MESSAGE : handoffMessage,
+      lead: { ...result.lead, need: message.slice(0, 200) },
+    };
   }
 
   /** The agent's own answer, before the certainty rule. */

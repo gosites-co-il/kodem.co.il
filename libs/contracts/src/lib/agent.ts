@@ -97,6 +97,13 @@ export interface AgentSettings {
 export const DEFAULT_HANDOFF_MESSAGE =
   'לא נמצא אצלי מידע מתאים לשאלה הזו. הפנייה הועברה לנציג אנושי שיחזור אליכם בהקדם.';
 
+/**
+ * Sent instead of the default when the customer asked for something, rather
+ * than asked a question. It does not say that the business offers it.
+ */
+export const REQUEST_HANDOFF_MESSAGE =
+  'תודה, רשמתי את הבקשה שלכם והעברתי אותה לנציג, שיבדוק ויחזור אליכם.';
+
 /** Settings for a workspace with no stored row: the agent is off. */
 export function defaultAgentSettings(): AgentSettings {
   return { enabled: false, tried: false, approvedOnly: true, channelModes: {}, handoffMessage: '' };

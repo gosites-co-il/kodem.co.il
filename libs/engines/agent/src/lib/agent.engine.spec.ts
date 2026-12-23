@@ -1,5 +1,6 @@
 import {
   DEFAULT_HANDOFF_MESSAGE,
+  REQUEST_HANDOFF_MESSAGE,
   emptyBusinessKnowledge,
   STUB_LLM_NAME,
   type AgentTurnInput,
@@ -215,5 +216,52 @@ describe('AgentEngine', () => {
   it('prefers the regex phone over the model', () => {
     const res = parseAgentOutput('{"kind":"social","reply":"x","lead":{"phone":"123"}}', { phone: '0521234567' });
     expect(res?.lead.phone).toBe('0521234567');
+  });
+});
+
+describe('a request the agent cannot help with', () => {
+  const unsure = fake('{"kind":"unknown","reply":"לא יודע"}');
+
+  it.each(['אני רוצה לבנות קורות חיים', 'אני רוצה לקבוע פגישה', 'מחפשת עבודה מהבית', 'צריך עזרה עם אירוע חברה'])(
+    'confirms the request, with or without AI: %s',
+    async (text) => {
+      for (const llm of [stub, unsure]) {
+        const res = await new AgentEngine(llm).reply(input(text));
+        expect(res).toMatchObject({ reply: REQUEST_HANDOFF_MESSAGE, handoff: true, grounded: false, lead: { need: text } });
+      }
+    },
+  );
+
+  it.each([
+    'יש לכם חניה?',
+    'אני רוצה לדעת אם יש חניה',
+    'צריך לברר משהו על חניה',
+    'רוצה להזמין, יש חניה?',
+    'אני לא מעוניין',
+    'כבר לא צריך',
+  ])('keeps the usual message for anything else: %s', async (text) => {
+    expect((await new AgentEngine(unsure).reply(input(text))).reply).toBe(DEFAULT_HANDOFF_MESSAGE);
+  });
+
+  it('keeps the text the owner wrote', async () => {
+    const res = await new AgentEngine(unsure).reply(input('אני רוצה לקבוע פגישה'), 'נחזור אליכם');
+    expect(res.reply).toBe('נחזור אליכם');
+  });
+
+  it('saves the new request, not an earlier one', async () => {
+    const history = [{ role: 'customer' as const, text: 'אני רוצה לבנות קורות חיים' }];
+    const res = await new AgentEngine(unsure).reply(input('אני רוצה לקבוע פגישה', { history }));
+    expect(res.lead.need).toBe('אני רוצה לקבוע פגישה');
+  });
+
+  it('gives the approved prices to someone who wants a quote, without AI', async () => {
+    const res = await new AgentEngine(stub).reply(input('צריך הצעת מחיר'));
+    expect(res).toMatchObject({ handoff: false, sources: ['pricing'] });
+  });
+
+  it('still answers a request it knows about', async () => {
+    const known = fake('{"kind":"answer","reply":"בשמחה, יש לנו תספורת","sources":["services"]}');
+    const res = await new AgentEngine(known).reply(input('אני רוצה תספורת'));
+    expect(res).toMatchObject({ reply: 'בשמחה, יש לנו תספורת', handoff: false });
   });
 });
