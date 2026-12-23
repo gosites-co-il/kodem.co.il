@@ -104,6 +104,7 @@ A salon has one price: haircut, 120 ₪, read from its website and not confirmed
 | How facts are written into the prompt | `knowledgeBrief` and `systemPrompt` in `libs/engines/agent/src/lib/agent.engine.ts` |
 | The shape of the knowledge | `libs/contracts/src/lib/business-knowledge.ts` |
 | Merge order between sources | `libs/workspace/bkm/src/lib/knowledge-merge.ts` |
+| What comes back when the owner returns to the approval screen | `libs/platform/workspace/src/lib/approved-business.ts` |
 | When the Agent may answer | `libs/platform/agent/src/lib/agent-gate.ts` |
 
 The mapping exists twice. A new fact must be added in both places, or "Try your Agent" stops matching the real Agent. F4 should merge them.
@@ -115,7 +116,6 @@ The mapping exists twice. A new fact must be added in both places, or "Try your 
 | Instructions are written by the model but labelled in the prompt as additional instructions from the owner. The onboarding review does not show them, and `instructions` is accepted as a cited source | An invented sentence can pass the certainty rule | F4 |
 | `verified` and `confidence` are not passed to the model | A misread price is stated as confidently as a confirmed one | F4 |
 | The certainty rule checks that a source exists, not that the reply matches it | A wrong number that cites `pricing` passes | F4 |
-| `goBack` from the connections step deletes the profile | Knowledge the owner confirmed is lost | F3 |
 | `missingTopics` is saved per message and never aggregated | The Agent does not improve from real questions | B2 |
 | No customer context | A returning customer is a stranger | B6 |
 

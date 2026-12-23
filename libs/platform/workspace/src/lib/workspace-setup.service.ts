@@ -1,7 +1,9 @@
 import {
   SETUP_JOURNEY_VERSION,
   SETUP_STEPS,
+  emptyBusinessKnowledge,
   migrateLegacyStepIndex,
+  parseBusinessKnowledge,
   type AdvanceSetupInput,
   type DiscoveryEventPublisher,
   type DiscoveredBusinessInfo,
@@ -33,6 +35,7 @@ import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { createWebSearchProvider } from '@kodem/platform/ai';
 import { UsageService } from '@kodem/platform/usage';
 import { SubscriptionService } from '@kodem/platform/subscription';
+import { approveKnowledge } from '@kodem/workspace/bkm';
 import { corporateEmailIdentityHints } from '@kodem/shared/utils';
 import { randomBytes } from 'crypto';
 import { BusinessDiscoveryService } from './business-discovery.service';
@@ -41,9 +44,11 @@ import {
   draftToBusinessProfile,
   mergeConfirmedDraft,
 } from './profile-draft.builder';
-import { applyKnowledgeDraft } from './knowledge-sync';
+import { carryApproved, isSameBusiness } from './approved-business';
+import { classifySocialUrlToEarlySource, domainsMatch } from './business-url';
 import {
   buildProfileDraftFromReport,
+  emptyReportDraft,
   reportFromDraft,
 } from './report-draft.builder';
 import { BusinessSearchService, normalizeSearchState } from './business-search/business-search.service';
@@ -85,37 +90,6 @@ const ASSET_TYPE_TO_EARLY_SOURCE: Record<string, EarlyDiscoverySource['id']> = {
   TWITTER: 'twitter',
 };
 
-function normalizeComparableUrl(url: string): string {
-  try {
-    const parsed = new URL(url.trim());
-    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-    const path = parsed.pathname.replace(/\/+$/, '') || '';
-    return `${host}${path}`;
-  } catch {
-    return url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  }
-}
-
-function extractHostname(url: string): string | null {
-  try {
-    let candidate = url.trim();
-    if (!candidate) return null;
-    if (!/^https?:\/\//i.test(candidate)) {
-      candidate = `https://${candidate}`;
-    }
-    return new URL(candidate).hostname.replace(/^www\./i, '').toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-function domainsMatch(a: string, b: string): boolean {
-  const hostA = extractHostname(a);
-  const hostB = extractHostname(b);
-  if (hostA && hostB) return hostA === hostB;
-  return normalizeComparableUrl(a) === normalizeComparableUrl(b);
-}
-
 function buildEarlyDiscoveryState(websiteUrl: string): EarlyDiscoveryState {
   return {
     startedAt: new Date().toISOString(),
@@ -126,23 +100,6 @@ function buildEarlyDiscoveryState(websiteUrl: string): EarlyDiscoveryState {
       ...(source.id === 'website' ? { url: websiteUrl } : {}),
     })),
   };
-}
-
-function classifySocialUrlToEarlySource(
-  url: string,
-): EarlyDiscoverySource['id'] | null {
-  const lower = url.toLowerCase();
-  if (/(^|\.)facebook\.com\//.test(lower)) return 'facebook';
-  if (/(^|\.)instagram\.com\//.test(lower)) return 'instagram';
-  if (/(^|\.)tiktok\.com\/@/.test(lower)) return 'tiktok';
-  if (/(^|\.)google\.com\/maps|(^|\.)business\.google\.com/.test(lower)) {
-    return 'google_business';
-  }
-  if (/(^|\.)linkedin\.com\/(company|school|showcase)\//.test(lower)) {
-    return 'linkedin';
-  }
-  if (/(^|\.)(?:twitter|x)\.com\//.test(lower)) return 'twitter';
-  return null;
 }
 
 function patchEarlySource(
@@ -380,7 +337,8 @@ export class WorkspaceSetupService {
     const setup = this.mergeSetupData(workspace);
 
     // Recover workspaces that lost businessReport after slim without the flag.
-    if (!setup.businessApproved) {
+    // `false` is different: the owner went back to change what they approved.
+    if (setup.businessApproved === undefined) {
       const profile = await this.profileRepo.findByWorkspace(workspaceId);
       if (profile?.name) {
         setup.businessApproved = true;
@@ -1091,8 +1049,7 @@ export class WorkspaceSetupService {
 
   /**
    * Move backward in the journey.
-   * From connections → פרטים (business_discovery), clearing connections and
-   * post-approval state so business details can be edited again.
+   * From connections → the approval screen, with everything the owner approved.
    */
   async goBack(
     workspaceId: WorkspaceId,
@@ -1108,19 +1065,20 @@ export class WorkspaceSetupService {
       delete setup.ai;
       delete setup.discoveryFindings;
       delete setup.preparationTasks;
-      delete setup.businessApproved;
-
-      // Profile/report were written on understanding approval; remove so
-      // getState does not re-mark businessApproved and bounce back to connections.
-      await Promise.all([
-        this.profileRepo.deleteByWorkspace(workspaceId),
-        this.reportRepo.deleteByWorkspace(workspaceId),
+      // The profile and report stay saved until the owner approves again.
+      setup.businessApproved = false;
+      const [profile, report] = await Promise.all([
+        this.profileRepo.findByWorkspace(workspaceId),
+        this.reportRepo.findByWorkspace(workspaceId),
       ]);
+      setup.businessReport = report
+        ? { ...report, status: 'completed' }
+        : emptyReportDraft(workspaceId, 'completed');
 
       await this.workspaceRepo.updateOnboarding(workspaceId, {
-        onboardingStep: STEP_INDEX.business_discovery,
+        onboardingStep: STEP_INDEX.business_understanding,
         onboardingStatus: 'IN_PROGRESS',
-        setupData: serializeSetup(setup),
+        setupData: serializeSetup(carryApproved(setup, profile)),
       });
 
       return this.getState(workspaceId);
@@ -1276,32 +1234,7 @@ export class WorkspaceSetupService {
       };
     }
 
-    setup.businessReport = {
-      workspaceId,
-      facts: [],
-      understanding: {
-        businessSummary: { value: '', confidence: 0, source: 'facts' },
-        industry: { value: '', confidence: 0, source: 'facts' },
-        businessModel: { value: '', confidence: 0, source: 'facts' },
-        targetAudience: { value: '', confidence: 0, source: 'facts' },
-        idealCustomer: { value: '', confidence: 0, source: 'facts' },
-        mainServices: { value: [], confidence: 0, source: 'facts' },
-        products: { value: [], confidence: 0, source: 'facts' },
-        uniqueSellingProposition: { value: '', confidence: 0, source: 'facts' },
-        competitiveAdvantages: { value: [], confidence: 0, source: 'facts' },
-        brandVoice: { value: '', confidence: 0, source: 'facts' },
-        keywords: { value: [], confidence: 0, source: 'facts' },
-        customerJourney: { value: '', confidence: 0, source: 'facts' },
-        marketingChannels: { value: [], confidence: 0, source: 'facts' },
-        confidence: 0,
-        missingInformation: [],
-      },
-      recommendations: [],
-      questions: [],
-      confidence: 0,
-      generatedAt: new Date(),
-      status: 'running',
-    };
+    setup.businessReport = emptyReportDraft(workspaceId, 'running');
     await this.workspaceRepo.updateOnboarding(workspaceId, {
       websiteUrl: trimmedUrl,
       setupData: serializeSetup(setup),
@@ -1375,7 +1308,9 @@ export class WorkspaceSetupService {
         name: latestSetup.business?.name ?? latestWorkspace.name,
         industry: latestSetup.business?.industry ?? null,
         websiteUrl: discoveryTargetUrl,
-        setupData: serializeSetup(latestSetup),
+        setupData: serializeSetup(
+          carryApproved(latestSetup, await this.profileRepo.findByWorkspace(workspaceId)),
+        ),
       });
 
       await this.eventBus.emit({
@@ -1400,31 +1335,7 @@ export class WorkspaceSetupService {
 
       latestSetup.discovered = { status: 'failed' };
       latestSetup.businessReport = {
-        ...(latestSetup.businessReport ?? {
-          workspaceId,
-          facts: [],
-          understanding: {
-            businessSummary: { value: '', confidence: 0, source: 'facts' },
-            industry: { value: '', confidence: 0, source: 'facts' },
-            businessModel: { value: '', confidence: 0, source: 'facts' },
-            targetAudience: { value: '', confidence: 0, source: 'facts' },
-            idealCustomer: { value: '', confidence: 0, source: 'facts' },
-            mainServices: { value: [], confidence: 0, source: 'facts' },
-            products: { value: [], confidence: 0, source: 'facts' },
-            uniqueSellingProposition: { value: '', confidence: 0, source: 'facts' },
-            competitiveAdvantages: { value: [], confidence: 0, source: 'facts' },
-            brandVoice: { value: '', confidence: 0, source: 'facts' },
-            keywords: { value: [], confidence: 0, source: 'facts' },
-            customerJourney: { value: '', confidence: 0, source: 'facts' },
-            marketingChannels: { value: [], confidence: 0, source: 'facts' },
-            confidence: 0,
-            missingInformation: [],
-          },
-          recommendations: [],
-          questions: [],
-          confidence: 0,
-          generatedAt: new Date(),
-        }),
+        ...(latestSetup.businessReport ?? emptyReportDraft(workspaceId, 'failed')),
         status: 'failed',
       };
       latestSetup.confirmedProfile = buildProfileDraftFromSetup(latestSetup);
@@ -1438,7 +1349,9 @@ export class WorkspaceSetupService {
 
       const updated = await this.workspaceRepo.updateOnboarding(workspaceId, {
         websiteUrl: discoveryTargetUrl,
-        setupData: serializeSetup(latestSetup),
+        setupData: serializeSetup(
+          carryApproved(latestSetup, await this.profileRepo.findByWorkspace(workspaceId)),
+        ),
       });
 
       return {
@@ -1472,11 +1385,15 @@ export class WorkspaceSetupService {
     }
 
     const stored = await this.profileRepo.findByWorkspace(workspaceId);
+    const approved =
+      (stored && isSameBusiness(setup, stored) ? stored.knowledge : undefined) ?? emptyBusinessKnowledge();
     const profile = {
       ...draftToBusinessProfile(workspaceId, draft, setup.discovered),
-      // Knowledge from this run is merged into what is stored, so a re-run or
-      // start-over never drops what the owner already confirmed.
-      knowledge: applyKnowledgeDraft(stored?.knowledge, setup.businessReport?.knowledge),
+      // The approval screen already showed the stored knowledge, so what the
+      // owner left on it is what is saved.
+      knowledge: setup.businessReport?.knowledge
+        ? approveKnowledge(approved, parseBusinessKnowledge(setup.businessReport.knowledge))
+        : approved,
     };
     await this.profileRepo.upsert(profile);
 

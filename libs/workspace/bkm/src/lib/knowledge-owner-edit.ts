@@ -56,9 +56,22 @@ export function applyOwnerEdit(
     leadFields: stored.leadFields,
   };
 
+  return rememberRemoved(stored, next);
+}
+
+/**
+ * Save the knowledge the owner approved in onboarding. Unlike an edit, what
+ * they did not touch keeps its source and stays unconfirmed.
+ */
+export function approveKnowledge(stored: BusinessKnowledge, approved: BusinessKnowledge): BusinessKnowledge {
+  return rememberRemoved(stored, { ...approved, leadFields: stored.leadFields });
+}
+
+function rememberRemoved(stored: BusinessKnowledge, next: BusinessKnowledge): BusinessKnowledge {
+  const { removed: _replaced, ...rest } = next;
   const present = knowledgeKeys(next);
   const removed = [...new Set([...(stored.removed ?? []), ...knowledgeKeys(stored)])]
     .filter((key) => !present.has(key))
     .slice(-MAX_REMOVED);
-  return removed.length ? { ...next, removed } : next;
+  return removed.length ? { ...rest, removed } : rest;
 }

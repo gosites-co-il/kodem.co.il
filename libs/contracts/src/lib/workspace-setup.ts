@@ -177,7 +177,10 @@ export interface WorkspaceSetupData {
   discovered?: DiscoveredBusinessInfo;
   businessReport?: BusinessReportDraft;
   confirmedProfile?: BusinessProfileDraft;
-  /** Set when business_understanding is approved and persisted to domain entities. */
+  /**
+   * Set when business_understanding is approved and persisted to domain entities.
+   * False after the owner went back to change what they approved.
+   */
   businessApproved?: boolean;
   /** Set when step 1 identity (business + workspace + slug) is saved. */
   identityComplete?: boolean;

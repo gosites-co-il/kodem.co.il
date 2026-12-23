@@ -3,7 +3,41 @@ import type {
   BusinessReport,
   BusinessReportDraft,
   DiscoveredBusinessInfo,
+  WorkspaceId,
 } from '@kodem/contracts';
+
+/** A report with nothing in it: discovery is still running, failed, or never ran. */
+export function emptyReportDraft(
+  workspaceId: WorkspaceId,
+  status: BusinessReportDraft['status'],
+): BusinessReportDraft {
+  return {
+    workspaceId,
+    facts: [],
+    understanding: {
+      businessSummary: { value: '', confidence: 0, source: 'facts' },
+      industry: { value: '', confidence: 0, source: 'facts' },
+      businessModel: { value: '', confidence: 0, source: 'facts' },
+      targetAudience: { value: '', confidence: 0, source: 'facts' },
+      idealCustomer: { value: '', confidence: 0, source: 'facts' },
+      mainServices: { value: [], confidence: 0, source: 'facts' },
+      products: { value: [], confidence: 0, source: 'facts' },
+      uniqueSellingProposition: { value: '', confidence: 0, source: 'facts' },
+      competitiveAdvantages: { value: [], confidence: 0, source: 'facts' },
+      brandVoice: { value: '', confidence: 0, source: 'facts' },
+      keywords: { value: [], confidence: 0, source: 'facts' },
+      customerJourney: { value: '', confidence: 0, source: 'facts' },
+      marketingChannels: { value: [], confidence: 0, source: 'facts' },
+      confidence: 0,
+      missingInformation: [],
+    },
+    recommendations: [],
+    questions: [],
+    confidence: 0,
+    generatedAt: new Date(),
+    status,
+  };
+}
 
 /** Build a reviewable profile draft from BI report + discovery snapshot. */
 export function buildProfileDraftFromReport(

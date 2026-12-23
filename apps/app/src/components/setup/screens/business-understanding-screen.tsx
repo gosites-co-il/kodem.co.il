@@ -191,15 +191,18 @@ export function BusinessUnderstandingScreen({
   }, [running, onRefresh]);
 
   const facts = useMemo(() => {
+    // The draft first: after going back it holds what the owner approved.
     const email =
+      profileDraft?.emails?.find((e) => isDisplayEmail(e.trim()))?.trim() ||
       discovered?.emails?.value?.find((e) => isDisplayEmail(e.trim()))?.trim() ||
       '';
-    const phone = discovered?.phones?.value?.[0]?.trim() || '';
+    const phone = profileDraft?.phones?.[0]?.trim() || discovered?.phones?.value?.[0]?.trim() || '';
     const industry =
-      discovered?.industry?.value?.trim() || business?.industry?.trim() || '';
-    const description = discovered?.description?.value?.trim() || '';
+      profileDraft?.industry?.trim() || discovered?.industry?.value?.trim() || business?.industry?.trim() || '';
+    const description =
+      discovered?.description?.value?.trim() || profileDraft?.description?.trim() || '';
     const name =
-      discovered?.businessName?.value?.trim() || business?.name?.trim() || '';
+      profileDraft?.businessName?.trim() || discovered?.businessName?.value?.trim() || business?.name?.trim() || '';
 
     return [
       { key: 'name', label: 'שם', value: name },
@@ -219,7 +222,7 @@ export function BusinessUnderstandingScreen({
         wide: true,
       },
     ].filter((f) => f.value);
-  }, [discovered, business, websiteUrl]);
+  }, [profileDraft, discovered, business, websiteUrl]);
 
   const foundSocials = useMemo(() => {
     const byChannel = new Map<SetupSocialChannel, string>();

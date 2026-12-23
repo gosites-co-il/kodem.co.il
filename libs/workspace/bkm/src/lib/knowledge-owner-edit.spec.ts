@@ -6,7 +6,7 @@ import {
   type KnowledgeValue,
 } from '@kodem/contracts';
 import { mergeKnowledge } from './knowledge-merge';
-import { applyOwnerEdit } from './knowledge-owner-edit';
+import { applyOwnerEdit, approveKnowledge } from './knowledge-owner-edit';
 
 const NOW = '2026-12-23T10:00:00.000Z';
 
@@ -84,5 +84,28 @@ describe('what the owner removed', () => {
   it('does not block other items', () => {
     const next = mergeKnowledge(removed, knowledge({ pricing: [kv({ ...cut(80), item: 'צבע' })] }));
     expect(next.pricing.map((p) => p.value.item)).toEqual(['צבע']);
+  });
+});
+
+describe('approveKnowledge', () => {
+  const approved = knowledge({
+    pricing: [kv(cut(120), 'user', true)],
+    serviceAreas: [kv('חיפה', 'user', true)],
+    leadFields: [{ key: 'email', required: true }],
+    removed: ['tone'],
+  });
+
+  it('saves exactly what was on the screen, without confirming the rest', () => {
+    const screen = knowledge({ pricing: approved.pricing, paymentMethods: [kv('ביט')] });
+    const next = approveKnowledge(approved, screen);
+    expect(next.pricing).toEqual(approved.pricing);
+    expect(next.paymentMethods[0].verified).toBe(false);
+    expect(next.serviceAreas).toEqual([]);
+    expect(next.leadFields).toEqual(approved.leadFields);
+  });
+
+  it('remembers what was taken off the screen, now and earlier', () => {
+    const next = approveKnowledge(approved, knowledge({ pricing: approved.pricing }));
+    expect(next.removed).toEqual(['tone', 'serviceAreas:חיפה']);
   });
 });
