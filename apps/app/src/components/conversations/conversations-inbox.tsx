@@ -38,6 +38,9 @@ import {
   formatConversationTime,
 } from '../../lib/conversations';
 
+/** Radix lays the content out as a table, which grows with long text instead of cutting it. */
+const SCROLL_COLUMN = 'min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]>div]:!block';
+
 const AGENT_STATUS_LABELS = {
   active: 'הסוכן עונה',
   handoff: 'הועבר אליך',
@@ -430,7 +433,7 @@ export function ConversationsInbox() {
           ))}
         </div>
       </div>
-      <ScrollArea dir="rtl" className="min-h-0 flex-1">
+      <ScrollArea dir="rtl" className={SCROLL_COLUMN}>
         {loadingList ? (
           <div className="p-3">
             <CrmLoading label="טוען שיחות..." />
@@ -585,7 +588,7 @@ export function ConversationsInbox() {
               </Button>
             </div>
           </header>
-          <ScrollArea dir="rtl" className="min-h-0 flex-1 bg-background">
+          <ScrollArea dir="rtl" className={cn(SCROLL_COLUMN, 'bg-background')}>
             <div className="space-y-3 p-4">
               {conversation.messages.map((message) => {
                 const outbound = message.direction === 'outbound';
@@ -660,7 +663,7 @@ export function ConversationsInbox() {
         </Button>
         <h2 className="text-sm font-semibold">לקוח</h2>
       </header>
-      <ScrollArea dir="rtl" className="min-h-0 flex-1">
+      <ScrollArea dir="rtl" className={SCROLL_COLUMN}>
         <div className="p-4">
           {conversation ? (
             <CustomerRail conversation={conversation} />
