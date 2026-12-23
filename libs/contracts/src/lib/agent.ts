@@ -34,6 +34,7 @@ export interface AgentTurnInput {
 export interface AgentLeadDetails {
   name?: string;
   phone?: string;
+  email?: string;
   need?: string;
 }
 

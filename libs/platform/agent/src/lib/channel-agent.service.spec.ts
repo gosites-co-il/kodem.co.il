@@ -41,6 +41,7 @@ function thread(messages: Partial<AgentThread['messages'][number]>[], agentStatu
       externalThreadKey: 'pn_1:972521234567',
       contactId: 'ctc_1',
       leadId: null,
+      contact: { name: 'יוסי כהן', phone: '972521234567', email: 'yossi@example.test' },
     },
     messages: messages.map((m, i) => ({
       id: `msg_${i + 1}`,
@@ -232,5 +233,129 @@ describe('ChannelAgentService', () => {
 
   it('reads the customer id from the thread key', () => {
     expect(recipientFromThreadKey('page_1:psid:2')).toBe('psid:2');
+  });
+});
+
+describe('collecting customer details after a handoff', () => {
+  type Message = Partial<AgentThread['messages'][number]>;
+  type Contact = AgentThread['conversation']['contact'];
+  const full: Contact = { name: 'דני כהן', phone: '0501234567', email: 'dani@example.test' };
+  const asked = (askedDetails: string[]): Message => ({
+    direction: 'outbound',
+    body: 'הועבר לנציג',
+    metadata: { author: 'agent', handoff: true, askedDetails },
+  });
+
+  function telegram(
+    messages: Message[],
+    contact: Partial<Contact>,
+    status: AgentThread['conversation']['agentStatus'] = 'active',
+  ): AgentThread {
+    const t = thread(messages, status);
+    Object.assign(t.conversation, {
+      channel: 'telegram',
+      externalThreadKey: 'bot:77',
+      contact: { ...full, ...contact },
+      handoffAt: status === 'handoff' ? new Date() : null,
+      leadId: status === 'handoff' ? 'lead_1' : null,
+    });
+    return t;
+  }
+  const last = (t: AgentThread) => ({ ...ref, messageId: `msg_${t.messages.length}` });
+
+  it.each([
+    [{ phone: null, email: null }, ['phone', 'email'], 'מספר טלפון ואימייל'],
+    [{ email: null }, ['email'], 'אימייל'],
+    [{ name: 'איש קשר', phone: null, email: null }, ['name', 'phone', 'email'], 'שם מלא, מספר טלפון ואימייל'],
+    [{ name: '@yossi' }, ['name'], 'שם מלא'],
+    [{ name: 'Roee' }, ['name'], 'שם מלא'],
+  ] as [Partial<Contact>, string[], string][])('asks for what is missing: %j', async (contact, details, words) => {
+    const t = setup({ thread: telegram([{ body: 'יש לכם חניה?' }], contact) });
+    await t.service.handleInbound(ref);
+    expect(t.sent[0]?.body).toBe(`${DEFAULT_HANDOFF_MESSAGE}\n\nכדי שנוכל לחזור אליכם, כתבו לנו בבקשה ${words}.`);
+    expect(t.appended[0]).toMatchObject({ handoff: true, askedDetails: details });
+  });
+
+  it('knows the phone on WhatsApp', async () => {
+    const th = telegram([{ body: 'יש לכם חניה?' }], { phone: null, email: null });
+    Object.assign(th.conversation, { channel: 'whatsapp', externalThreadKey: 'pn:972521234567' });
+    const t = setup({ thread: th });
+    await t.service.handleInbound(ref);
+    expect(t.appended[0]).toMatchObject({ askedDetails: ['email'] });
+  });
+
+  it('does not ask when everything is known, or was just written', async () => {
+    const known = setup({ thread: telegram([{ body: 'יש לכם חניה?' }], {}) });
+    await known.service.handleInbound(ref);
+    expect(known.sent[0]?.body).toBe(DEFAULT_HANDOFF_MESSAGE);
+    const written = setup({
+      thread: telegram([{ body: 'יש לכם חניה? 050-1234567 dani@example.com' }], { phone: null, email: null }),
+    });
+    await written.service.handleInbound(ref);
+    expect(written.sent[0]?.body).toBe(DEFAULT_HANDOFF_MESSAGE);
+    expect(written.captured[0]).toMatchObject({ phone: '0501234567', email: 'dani@example.com' });
+  });
+
+  it('does not repeat the request, nor ask what the owner already asks in the handoff text', async () => {
+    const again = telegram([asked(['phone']), { body: 'יש לכם חניה?' }], { phone: null });
+    const t = setup({ thread: again });
+    await t.service.handleInbound(last(again));
+    expect(t.sent[0]?.body).toBe(DEFAULT_HANDOFF_MESSAGE);
+    const own = setup({
+      thread: telegram([{ body: 'יש לכם חניה?' }], { phone: null }),
+      settings: { ...on, handoffMessage: 'השאירו מספר טלפון ונחזור' },
+    });
+    await own.service.handleInbound(ref);
+    expect(own.sent[0]?.body).toBe('השאירו מספר טלפון ונחזור');
+    expect(own.appended[0]).toMatchObject({ askedDetails: ['phone'] });
+  });
+
+  it('saves the details, thanks, tells the owner, and stays handed off', async () => {
+    const th = telegram(
+      [{ body: 'יש לכם חניה?' }, asked(['name', 'phone', 'email']), { body: 'דני כהן 050-1234567 dani@example.com' }],
+      { name: 'Dani', phone: null, email: null },
+      'handoff',
+    );
+    const t = setup({ thread: th, leadExists: true });
+    expect(await t.service.handleInbound(last(th))).toMatchObject({ status: 'replied', handoff: false });
+    expect(t.sent[0]?.body).toBe('תודה דני, הפרטים נרשמו. נציג יחזור אליכם בהקדם.');
+    expect(t.captured[0]).toMatchObject({ name: 'דני כהן', phone: '0501234567', email: 'dani@example.com' });
+    expect(t.notified).toEqual(['הלקוח השאיר פרטים: דני כהן']);
+    expect(t.statuses).toEqual([]);
+  });
+
+  it('accepts a first name only, and asks for the rest without an email yet', async () => {
+    const th = telegram([asked(['name', 'phone', 'email']), { body: 'דני' }], { name: 'איש קשר', phone: null, email: null }, 'handoff');
+    const t = setup({ thread: th, leadExists: true });
+    await t.service.handleInbound(last(th));
+    expect(t.sent[0]?.body).toBe('תודה דני. אפשר גם מספר טלפון ואימייל?');
+    expect(t.appended[0]).toMatchObject({ askedDetails: ['phone', 'email'] });
+    expect(t.notified).toEqual([]);
+  });
+
+  it('tells the owner as soon as there is a phone, even if the email never comes', async () => {
+    const th = telegram([asked(['phone', 'email']), { body: '050-1234567' }], { phone: null, email: null }, 'handoff');
+    const t = setup({ thread: th, leadExists: true });
+    await t.service.handleInbound(last(th));
+    expect(t.sent[0]?.body).toBe('תודה דני. אפשר גם אימייל?');
+    expect(t.notified).toEqual(['הלקוח השאיר פרטים: דני כהן']);
+  });
+
+  it('stays quiet when the message has no details', async () => {
+    const th = telegram([asked(['phone']), { body: 'מתי תחזרו אליי?' }], { phone: null }, 'handoff');
+    const t = setup({ thread: th });
+    expect(await t.service.handleInbound(last(th))).toMatchObject({ reason: 'conversation_handoff' });
+    expect(t.sent).toEqual([]);
+  });
+
+  it.each([
+    ['a person already answered', [asked(['phone']), { direction: 'outbound', body: 'היי, כאן דנה' }, { body: '050-1234567' }], 'handoff', on],
+    ['the owner took the conversation', [asked(['phone']), { body: '050-1234567' }], 'off', on],
+    ['the agent is off', [asked(['phone']), { body: '050-1234567' }], 'handoff', { ...on, enabled: false }],
+  ] as [string, Message[], AgentThread['conversation']['agentStatus'], AgentSettings][])('stays quiet when %s', async (_why, messages, status, settings) => {
+    const th = telegram(messages, { phone: null }, status);
+    const t = setup({ thread: th, settings });
+    expect(await t.service.handleInbound(last(th))).toMatchObject({ status: 'skipped' });
+    expect(t.sent).toEqual([]);
   });
 });

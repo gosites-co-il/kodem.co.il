@@ -62,6 +62,7 @@ function setup(opts: {
           externalThreadKey: 'pn_1:972521234567',
           contactId: 'ctc_1',
           leadId: null,
+          contact: { name: 'יוסי כהן', phone: '972521234567', email: 'yossi@example.test' },
         },
         messages: [{ ...inbound, time: opts.receivedAt ?? new Date() }, ...(opts.later ?? []).map((m, i) => ({ ...inbound, id: `later_${i}`, ...m }))],
       }),

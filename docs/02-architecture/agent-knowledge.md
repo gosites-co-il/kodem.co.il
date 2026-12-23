@@ -38,7 +38,7 @@ ANSWERING                                                     ▼
 | Lead fields | `BusinessProfile.knowledge.leadFields` | Which details to collect | **No.** Name, phone and need are fixed in the prompt |
 | Agent instructions | `BusinessProfile.knowledge.instructions`. Until the owner decides, the suggestion is `BusinessReport.understanding.agentPlan.systemPrompt` | How the Agent behaves, never facts | Only when approved |
 | Conversation history | `ConversationMessage` | Up to 12 earlier messages of the same conversation | Yes |
-| Customer details | `CrmContact`, `CrmLead` | Name, phone, notes, stage, custom fields | **No** |
+| Customer details | `CrmContact`, `CrmLead` | Name, phone, notes, stage, custom fields | Only whether the contact has a full name, phone and email, to ask for what is missing after a handoff |
 | Agent settings | `AgentSettings` | On/off, per-Channel mode, handoff message | Gate, handoff, and `approvedOnly` |
 
 One profile per Workspace. There is no vector store, document upload or search step: the whole profile goes into every prompt. The brief is capped at 20 services, 30 prices and 20 FAQs, and anything beyond that is dropped without notice.
@@ -79,6 +79,8 @@ Every knowledge item carries `value`, `source`, `confidence`, `verified` and `up
 6. **Model** (`agent.engine.ts`). Returns JSON: `kind`, `reply`, `sources`, `missingTopics`, `lead`.
 7. **Certainty rule.** A factual answer must cite at least one source the business has. Instructions are not a source. Numbers in the reply, such as prices, hours and phones, must appear in the facts (`grounding.ts`). Otherwise the customer gets the handoff message.
 8. **Send, then record.** The reply is saved with its sources and missing topics, `message.sent` is emitted, and the lead is created or completed.
+
+**After a handoff** the reply also asks for whichever of full name, phone and email Kodem does not have (`customer-details.ts`), once per conversation, and saves `askedDetails` on the message. While the last outbound message is that request, an answer with the details is saved to the lead and contact and thanked, and whatever is still missing is asked for, although the conversation is handed off. The owner is emailed once there is a phone, and when everything asked for has arrived. A single word counts as a name when the customer writes it, but a one-word channel name is asked about. Reading the details uses rules, not the model. Any other message stays with the person.
 
 If there is no AI key, the `ai_requests` quota is used up, or the model fails, a keyword answerer replies from the same facts.
 

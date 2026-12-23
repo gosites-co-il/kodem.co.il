@@ -97,13 +97,25 @@ export function unansweredEmail(
   );
 }
 
+/** After a handoff the customer left the details the owner needs to call back. */
+export function customerDetailsEmail(
+  to: string,
+  about: About & { name: string; phone?: string; email?: string },
+): NotificationPayload {
+  const details = [`שם: ${about.name}`, about.phone && `טלפון: ${about.phone}`, about.email && `אימייל: ${about.email}`];
+  return email(to, `הלקוח השאיר פרטים: ${about.name}`, about, [
+    `לקוח שמחכה לתשובה ממך${from(about)} השאיר פרטים, ואפשר לחזור אליו.`,
+    details.filter(Boolean).join('\n'),
+  ]);
+}
+
 /** The agent opened a lead. `waiting` when the customer also needs a person. */
 export function newLeadEmail(
   to: string,
-  about: About & { name: string; need?: string; phone?: string; waiting: boolean },
+  about: About & { name: string; need?: string; phone?: string; email?: string; waiting: boolean },
 ): NotificationPayload {
-  const { name, need, phone, waiting } = about;
-  const details = [`שם: ${name}`, need && `מה הלקוח צריך: ${need}`, phone && `טלפון: ${phone}`];
+  const { name, need, phone, email: customerEmail, waiting } = about;
+  const details = [`שם: ${name}`, need && `מה הלקוח צריך: ${need}`, phone && `טלפון: ${phone}`, customerEmail && `אימייל: ${customerEmail}`];
   return email(to, waiting ? `ליד חדש מחכה לך: ${name}` : `ליד חדש מהסוכן: ${name}`, about, [
     waiting
       ? `הסוכן פתח ליד חדש משיחה${from(about)}. הלקוח מחכה לתשובה ממך.`

@@ -4,6 +4,7 @@ import {
   isAgentChannel,
   type AgentChannel,
   type AgentMessage,
+  type AgentSettings,
   type AgentTurnResult,
   type EventType,
   type LLMProvider,
@@ -17,9 +18,20 @@ import {
   BusinessProfileRepository,
   ConversationAgentRepository,
   PrismaEventStore,
+  betterName,
+  isPlaceholderName,
   type AgentThread,
+  type AgentThreadMessage,
 } from '@kodem/database';
-import { AgentEngine } from '@kodem/engines/agent';
+import {
+  AgentEngine,
+  askForDetails,
+  detailsReply,
+  notAskedIn,
+  readCustomerDetails,
+  type CustomerDetail,
+  type CustomerDetails,
+} from '@kodem/engines/agent';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { defaultLLMProvider, withUsageMeter } from '@kodem/platform/ai';
 import { ChannelService } from '@kodem/platform/channels';
@@ -27,7 +39,7 @@ import { MailRouter } from '@kodem/platform/notifications';
 import { UsageService } from '@kodem/platform/usage';
 import { agentKnowledge } from '@kodem/workspace/bkm';
 import { agentGate, type AgentGateReason } from './agent-gate';
-import { handoffEmail, newLeadEmail, unansweredEmail } from './owner-emails';
+import { customerDetailsEmail, handoffEmail, newLeadEmail, unansweredEmail } from './owner-emails';
 
 /** Most agent replies in one conversation per hour; beyond it a human takes over. */
 export const AGENT_MAX_REPLIES_PER_HOUR = 20;
@@ -125,18 +137,99 @@ export function leadIsReady(
   channel: string,
 ): boolean {
   if (result.handoff) return true;
-  const { need, name, phone } = result.lead;
-  return Boolean(need && (name || phone || channel === 'whatsapp'));
+  const { need, name, phone, email } = result.lead;
+  return Boolean(need && (name || phone || email || channel === 'whatsapp'));
 }
 
 /** The parts of a reply that decide what happens after it was sent. */
-type SavedReply = Pick<AgentTurnResult, 'handoff' | 'grounded' | 'lead'>;
+type SavedReply = Pick<AgentTurnResult, 'handoff' | 'grounded' | 'lead'> & {
+  /** Set when the customer left details the owner should hear about. */
+  leftDetails?: CustomerDetails;
+};
+
+/** A reply to send, and the customer details it asks for. */
+type ReplyPlan = AgentTurnResult & Pick<SavedReply, 'leftDetails'> & { askedDetails?: CustomerDetail[] };
+
+/** What Kodem already knows about the customer. */
+function knownDetails(thread: AgentThread): CustomerDetails {
+  const { channel, contact, externalThreadKey } = thread.conversation;
+  return {
+    name: isPlaceholderName(contact.name) ? undefined : contact.name,
+    phone: contact.phone || (channel === 'whatsapp' ? recipientFromThreadKey(externalThreadKey) : undefined),
+    email: contact.email || undefined,
+  };
+}
+
+const DETAILS: readonly CustomerDetail[] = ['name', 'phone', 'email'];
+
+/** A single word is not a full name, so the agent still asks for one. */
+function missingDetails(known: CustomerDetails): CustomerDetail[] {
+  return DETAILS.filter((detail) => (detail === 'name' ? !known.name?.trim().includes(' ') : !known[detail]));
+}
+
+function askedDetails(message: AgentThreadMessage | undefined): CustomerDetail[] {
+  if (message?.metadata['author'] !== 'agent') return [];
+  const asked = message.metadata['askedDetails'];
+  return Array.isArray(asked) ? DETAILS.filter((detail) => asked.includes(detail)) : [];
+}
+
+/**
+ * The answer to a customer who gave the details the agent asked for in its last
+ * message, or null when there are none in it.
+ */
+function planDetailsReply(thread: AgentThread, index: number): ReplyPlan | null {
+  const earlier = thread.messages.slice(0, index);
+  const lastReply = earlier.map((m) => m.direction).lastIndexOf('outbound');
+  const asked = askedDetails(earlier[lastReply]);
+  if (!asked.length) return null;
+  // Quick messages are answered once, so read all of them.
+  const texts = thread.messages.slice(lastReply + 1, index + 1).map((m) => m.body);
+  const given = readCustomerDetails(texts, asked);
+  if (!Object.keys(given).length) return null;
+  const known = { ...knownDetails(thread), ...given };
+  // Whatever they wrote as a name is accepted: do not insist on a full one.
+  const missing = asked.filter((detail) => !given[detail]);
+  return {
+    reply: detailsReply(known.name, missing),
+    answered: true,
+    missingTopics: [],
+    handoff: false,
+    grounded: true,
+    sources: [],
+    lead: given,
+    source: 'fallback',
+    askedDetails: missing,
+    // A phone is enough to call back, even if the rest never comes.
+    leftDetails: given.phone || !missing.length ? known : undefined,
+  };
+}
+
+/** Add a request for the missing details to a handoff message, once per conversation. */
+function withDetailsRequest(result: AgentTurnResult, thread: AgentThread, index: number): ReplyPlan {
+  if (!result.handoff) return result;
+  const written = readCustomerDetails(
+    thread.messages.slice(0, index + 1).filter((m) => m.direction === 'inbound').map((m) => m.body),
+    ['phone', 'email'],
+  );
+  const plan = { ...result, lead: { ...result.lead, ...written } };
+  if (thread.messages.some((m) => askedDetails(m).length > 0)) return plan;
+  const known = knownDetails(thread);
+  const missing = missingDetails({
+    name: betterName(known.name ?? '', plan.lead.name) ?? known.name,
+    phone: known.phone ?? plan.lead.phone,
+    email: known.email ?? plan.lead.email,
+  });
+  if (!missing.length) return plan;
+  const toAsk = notAskedIn(plan.reply, missing);
+  const reply = toAsk.length ? `${plan.reply}\n\n${askForDetails(toAsk)}` : plan.reply;
+  return { ...plan, reply, askedDetails: missing };
+}
 
 function savedLead(value: unknown): AgentTurnResult['lead'] {
   if (typeof value !== 'object' || value === null) return {};
   const lead = value as Record<string, unknown>;
   const text = (key: string) => (typeof lead[key] === 'string' ? (lead[key] as string) : undefined);
-  return { name: text('name'), phone: text('phone'), need: text('need') };
+  return { name: text('name'), phone: text('phone'), email: text('email'), need: text('need') };
 }
 
 /** The customer's id in the channel: thread keys are "<account>:<customer>". */
@@ -226,7 +319,10 @@ export class ChannelAgentService {
       ),
       env: d.env,
     });
-    if ('reason' in gate) return { status: 'skipped', reason: gate.reason };
+    // A customer handed to a person may still leave the details that were asked for.
+    const closed = 'reason' in gate ? gate.reason : null;
+    const details = !closed || closed === 'conversation_handoff' ? planDetailsReply(thread, index) : null;
+    if (closed && !details) return { status: 'skipped', reason: closed };
     const channel = thread.conversation.channel as AgentChannel;
 
     if (await d.threads.hasReplyTo(workspaceId, messageId)) {
@@ -240,8 +336,9 @@ export class ChannelAgentService {
       throw new InterruptedReplyError('Stopped while answering; the message is too old to answer now');
     }
 
-    const handoffMessage = handoffMessageFor(settings);
-    const result = await this.decide(ref, thread.messages.slice(0, index), message, handoffMessage, settings.approvedOnly);
+    // Once the agent is back in the conversation, a question gets a real answer.
+    const useDetails = details && (closed || !message.body.includes('?'));
+    const result: ReplyPlan = useDetails ? details : await this.answer(ref, thread, index, settings);
 
     const to = recipientFromThreadKey(thread.conversation.externalThreadKey);
     await recovery.onSending?.();
@@ -253,6 +350,18 @@ export class ChannelAgentService {
     } catch (err) {
       throw new AfterSendError(err instanceof Error ? err.message : 'Recording the reply failed');
     }
+  }
+
+  private async answer(
+    ref: InboundMessageRef,
+    thread: AgentThread,
+    index: number,
+    settings: AgentSettings,
+  ): Promise<ReplyPlan> {
+    const message = thread.messages[index] as AgentThreadMessage;
+    const earlier = thread.messages.slice(0, index);
+    const result = await this.decide(ref, earlier, message, handoffMessageFor(settings), settings.approvedOnly);
+    return withDetailsRequest(result, thread, index);
   }
 
   /**
@@ -269,10 +378,16 @@ export class ChannelAgentService {
     );
     const { channel, externalThreadKey, leadId } = thread.conversation;
     if (!saved || !isAgentChannel(channel)) return null;
+    const lead = savedLead(saved.metadata['lead']);
+    const { name, phone, email } = knownDetails(thread);
     const result = {
       handoff: saved.metadata['handoff'] === true,
       grounded: saved.metadata['grounded'] === true,
-      lead: savedLead(saved.metadata['lead']),
+      lead,
+      leftDetails:
+        saved.metadata['leftDetails'] === true
+          ? { name: lead.name ?? name, phone: lead.phone ?? phone, email: lead.email ?? email }
+          : undefined,
     };
     return this.followUpReply(ref, channel, recipientFromThreadKey(externalThreadKey), customerText, result, saved.id, Boolean(leadId));
   }
@@ -283,7 +398,7 @@ export class ChannelAgentService {
     channel: AgentChannel,
     to: string,
     customerText: string,
-    result: AgentTurnResult,
+    result: ReplyPlan,
     externalMessageId: string | undefined,
     hasLead: boolean,
   ): Promise<ChannelAgentOutcome> {
@@ -299,6 +414,8 @@ export class ChannelAgentService {
         sources: result.sources,
         missingTopics: result.missingTopics,
         lead: result.lead,
+        askedDetails: result.askedDetails,
+        leftDetails: Boolean(result.leftDetails),
       },
     });
     return this.followUpReply(ref, channel, to, customerText, result, replyId, hasLead);
@@ -333,6 +450,7 @@ export class ChannelAgentService {
     const leadCreated = await this.captureLead(ref, channel, to, result, hasLead);
     // The new-lead email already says a person is needed.
     if (result.handoff && !leadCreated) await this.notifyHandoff(ref, channel, customerText);
+    if (result.leftDetails && !leadCreated) await this.notifyDetails(ref, channel, result.leftDetails);
 
     return { status: 'replied', handoff: result.handoff, grounded: result.grounded, messageId: replyId, leadCreated };
   }
@@ -378,6 +496,19 @@ export class ChannelAgentService {
     }
   }
 
+  /** Tell the owner how to reach a customer who is waiting. Best effort. */
+  private async notifyDetails(ref: InboundMessageRef, channel: AgentChannel, details: CustomerDetails): Promise<void> {
+    try {
+      const to = await this.deps.leads.ownerEmail(ref.workspaceId);
+      if (!to) return;
+      const { workspaceId, conversationId } = ref;
+      const { name = 'לקוח', phone, email } = details;
+      await this.deps.notify(customerDetailsEmail(to, { workspaceId, conversationId, channel, name, phone, email, env: this.deps.env }));
+    } catch (err) {
+      console.error('[agent] customer details notification failed', err);
+    }
+  }
+
   /** Create the lead when it is ready, or keep filling an existing one. */
   private async captureLead(
     ref: InboundMessageRef,
@@ -391,7 +522,7 @@ export class ChannelAgentService {
       ...result.lead,
       phone: result.lead.phone ?? (channel === 'whatsapp' ? recipient : undefined),
     };
-    const hasDetails = Boolean(details.name || details.need || details.phone);
+    const hasDetails = Boolean(details.name || details.need || details.phone || details.email);
     if (hasLead ? !hasDetails : !leadIsReady(result, channel)) return false;
 
     const lead = await d.leads.capture(ref.workspaceId, ref.conversationId, { ...details, channel });
@@ -412,6 +543,7 @@ export class ChannelAgentService {
             name: lead.name,
             need: details.need,
             phone: details.phone,
+            email: details.email,
             waiting: result.handoff,
             env: d.env,
           }),

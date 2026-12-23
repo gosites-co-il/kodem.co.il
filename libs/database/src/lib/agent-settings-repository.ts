@@ -96,6 +96,7 @@ export class ConversationAgentRepository {
         externalThreadKey: true,
         contactId: true,
         leadId: true,
+        contact: { select: { name: true, phone: true, email: true } },
       },
     });
     if (!conversation) return null;
@@ -173,6 +174,7 @@ export class ConversationAgentRepository {
 export interface AgentLeadCapture {
   name?: string;
   phone?: string;
+  email?: string;
   need?: string;
   channel: string;
 }
@@ -189,6 +191,19 @@ export interface AgentLeadResult {
 /** The generic contact name used before a customer gives theirs. */
 const PLACEHOLDER_NAME = 'איש קשר';
 
+/** A name Kodem filled in itself, or a channel username: the real one may replace it. */
+export function isPlaceholderName(name: string): boolean {
+  return name === PLACEHOLDER_NAME || name.startsWith('@');
+}
+
+/** The name to store instead of the current one: a real one, or a full one instead of a single word. */
+export function betterName(current: string, given: string | undefined): string | undefined {
+  const name = given?.trim();
+  if (!name) return undefined;
+  const isFuller = !/\s/.test(current.trim()) && /\s/.test(name);
+  return isPlaceholderName(current) || isFuller ? name : undefined;
+}
+
 export class AgentLeadRepository {
   private readonly db = getPrismaClient();
 
@@ -203,8 +218,8 @@ export class AgentLeadRepository {
 
   /**
    * Create the conversation's lead from what the agent collected, or fill in
-   * the existing one. Never overwrites a name or phone the business already
-   * has; the need is added to the notes once.
+   * the existing one. Never overwrites a full name, phone or email the business
+   * already has; the need is added to the notes once.
    */
   async capture(
     workspaceId: WorkspaceId,
@@ -214,19 +229,22 @@ export class AgentLeadRepository {
     return this.db.$transaction(async (tx) => {
       const conversation = await tx.conversation.findFirst({
         where: { id: conversationId, workspaceId },
-        select: { leadId: true, contact: { select: { id: true, name: true, phone: true } } },
+        select: { leadId: true, contact: { select: { id: true, name: true, phone: true, email: true } } },
       });
       if (!conversation) return null;
       const contact = conversation.contact;
       const name = details.name?.trim();
       const phone = details.phone?.trim();
+      const email = details.email?.trim();
       const need = details.need?.trim();
 
-      if (name && contact.name === PLACEHOLDER_NAME) {
-        await tx.crmContact.update({ where: { id: contact.id }, data: { name } });
-      }
-      if (phone && !contact.phone) {
-        await tx.crmContact.update({ where: { id: contact.id }, data: { phone } });
+      const contactData: { name?: string; phone?: string; email?: string } = {};
+      const contactName = betterName(contact.name, name);
+      if (contactName) contactData.name = contactName;
+      if (phone && !contact.phone) contactData.phone = phone;
+      if (email && !contact.email) contactData.email = email;
+      if (Object.keys(contactData).length) {
+        await tx.crmContact.update({ where: { id: contact.id }, data: contactData });
       }
 
       const needNote = need ? `צורך (מהסוכן): ${need}` : undefined;
@@ -235,9 +253,11 @@ export class AgentLeadRepository {
         : null;
 
       if (existing) {
-        const data: { name?: string; phone?: string; notes?: string } = {};
-        if (name && existing.name === PLACEHOLDER_NAME) data.name = name;
+        const data: { name?: string; phone?: string; email?: string; notes?: string } = {};
+        const leadName = betterName(existing.name, name);
+        if (leadName) data.name = leadName;
         if (phone && !existing.phone) data.phone = phone;
+        if (email && !existing.email) data.email = email;
         if (needNote && !existing.notes?.includes(needNote)) {
           data.notes = existing.notes ? `${existing.notes}
 ${needNote}` : needNote;
@@ -253,8 +273,9 @@ ${needNote}` : needNote;
           id: createId('lead'),
           workspaceId,
           contactId: contact.id,
-          name: name || contact.name,
+          name: contactName ?? contact.name,
           phone: phone || contact.phone,
+          email: email || contact.email,
           source: details.channel,
           status: 'new',
           notes: needNote ?? null,
@@ -337,6 +358,7 @@ export interface AgentThread {
     externalThreadKey: string;
     contactId: string;
     leadId: string | null;
+    contact: { name: string; phone: string | null; email: string | null };
   };
   messages: AgentThreadMessage[];
 }
