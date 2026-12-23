@@ -2,6 +2,7 @@ import type {
   BusinessProfile,
   ProfileProvenanceField,
   ProfileProvenanceState,
+  ProfileSyncStatus,
   WorkspaceConnection,
   WorkspaceId,
 } from '@kodem/contracts';
@@ -23,9 +24,12 @@ import {
   recordSyncStatus,
   type NormalizedProfileFact,
 } from './profile-merge';
+import { BusinessProfileChangedError, BusinessProfileNotFoundError } from './business-profile-edit';
 import { applyKnowledgeDraft, knowledgeFromOfficialFacts } from './knowledge-sync';
 
 const PROFILE_INTEGRATIONS = new Set(['google_business', 'facebook', 'instagram']);
+
+const SAVE_ATTEMPTS = 3;
 
 const FAILURE_COPY: Record<string, string> = {
   google_business: 'Google Business could not be refreshed. Your existing information was kept.',
@@ -47,8 +51,7 @@ export class BusinessProfileSyncService {
   constructor(private readonly connectionService: ConnectionService) {}
 
   async refresh(workspaceId: WorkspaceId): Promise<BusinessProfileView> {
-    const current = await this.profiles.findByWorkspace(workspaceId);
-    if (!current) {
+    if (!(await this.profiles.findByWorkspace(workspaceId))) {
       return { profile: null, provenance: { fields: {} }, syncing: false };
     }
 
@@ -77,20 +80,16 @@ export class BusinessProfileSyncService {
       }
     }
 
-    const merged = mergeProfileFacts(current, facts);
-    let next: BusinessProfile = {
-      ...merged.profile,
-      knowledge: applyKnowledgeDraft(current.knowledge, knowledgeFromOfficialFacts(facts)),
-    };
+    const status = failures.length === 0 ? 'success' : facts.length > 0 ? 'partial' : 'failed';
+    const { profile: next, updated } = await this.store(workspaceId, facts, status, failures[0]);
+
     if (failures.length > 0) {
-      next = recordSyncStatus(next, facts.length > 0 ? 'partial' : 'failed', failures[0]);
       await this.events.emit({
         type: EVENT_TYPES.BUSINESS_PROFILE_SYNC_FAILED,
         workspaceId,
         payload: { workspaceId },
       });
     } else {
-      next = recordSyncStatus(next, 'success');
       await this.events.emit({
         type: EVENT_TYPES.BUSINESS_PROFILE_SYNC_COMPLETED,
         workspaceId,
@@ -99,7 +98,7 @@ export class BusinessProfileSyncService {
     }
 
     await Promise.all(
-      merged.updated.map(() =>
+      updated.map(() =>
         this.events.emit({
           type: EVENT_TYPES.BUSINESS_PROFILE_FIELD_UPDATED,
           workspaceId,
@@ -108,9 +107,37 @@ export class BusinessProfileSyncService {
       ),
     );
 
-    next = { ...next, updatedAt: new Date(), version: current.version + 1 };
-    await this.profiles.upsert(next);
     return { profile: next, provenance: readProvenance(next), syncing: false };
+  }
+
+  /**
+   * Merge into the profile as it is now, not as it was before the providers
+   * answered: the owner may have edited it in the meantime.
+   */
+  private async store(
+    workspaceId: WorkspaceId,
+    facts: NormalizedProfileFact[],
+    status: ProfileSyncStatus,
+    message: string | undefined,
+  ): Promise<{ profile: BusinessProfile; updated: ProfileProvenanceField[] }> {
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const current = await this.profiles.findByWorkspace(workspaceId);
+      if (!current) throw new BusinessProfileNotFoundError();
+      const merged = mergeProfileFacts(current, facts);
+      const next = recordSyncStatus(
+        {
+          ...merged.profile,
+          knowledge: applyKnowledgeDraft(current.knowledge, knowledgeFromOfficialFacts(facts)),
+          version: current.version + 1,
+        },
+        status,
+        message,
+      );
+      if (await this.profiles.updateIfUnchanged(next, current.updatedAt)) {
+        return { profile: (await this.profiles.findByWorkspace(workspaceId)) ?? next, updated: merged.updated };
+      }
+    }
+    throw new BusinessProfileChangedError();
   }
 
   async refreshConnection(workspaceId: WorkspaceId, connectionId: string): Promise<void> {

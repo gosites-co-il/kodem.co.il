@@ -27,6 +27,15 @@ export class BusinessProfileRepository {
     });
   }
 
+  /** Save only if nobody saved since `readAt` (the `updatedAt` that was read). False when someone did. */
+  async updateIfUnchanged(profile: BusinessProfile, readAt: Date): Promise<boolean> {
+    const { count } = await this.db.businessProfile.updateMany({
+      where: { workspaceId: profile.workspaceId, updatedAt: readAt },
+      data: mapProfileToPersistence(profile),
+    });
+    return count === 1;
+  }
+
   async findByWorkspace(workspaceId: WorkspaceId): Promise<BusinessProfile | null> {
     const row = await this.db.businessProfile.findUnique({
       where: { workspaceId },

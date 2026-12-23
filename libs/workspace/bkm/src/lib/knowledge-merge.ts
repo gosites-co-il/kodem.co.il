@@ -71,22 +71,79 @@ const priceKey = (value: PriceItem) => normalizeKey(value.item);
 const faqKey = (value: FaqItem) => normalizeKey(value.question);
 const policyKey = (value: PolicyItem) => `${value.kind}:${normalizeKey(value.text)}`;
 
+export const KNOWLEDGE_SINGLES = ['openingHours', 'priceRange', 'targetAudience', 'tone'] as const;
+export const KNOWLEDGE_LISTS = [
+  'serviceAreas',
+  'pricing',
+  'faqs',
+  'policies',
+  'advantages',
+  'paymentMethods',
+] as const;
+export type KnowledgeList = (typeof KNOWLEDGE_LISTS)[number];
+
+/** What identifies an item in its list, whoever wrote it. */
+export function listItemKey(list: KnowledgeList, value: unknown): string {
+  switch (list) {
+    case 'pricing':
+      return priceKey(value as PriceItem);
+    case 'faqs':
+      return faqKey(value as FaqItem);
+    case 'policies':
+      return policyKey(value as PolicyItem);
+    default:
+      return stringKey(value as string);
+  }
+}
+
+/** A key per value the knowledge holds, as kept in `removed`. */
+export function knowledgeKeys(knowledge: BusinessKnowledge): Set<string> {
+  return new Set([
+    ...KNOWLEDGE_SINGLES.filter((key) => knowledge[key]),
+    ...KNOWLEDGE_LISTS.flatMap((list) =>
+      (knowledge[list] as KnowledgeValue<unknown>[]).map((item) => `${list}:${listItemKey(list, item.value)}`),
+    ),
+  ]);
+}
+
+/** Drop unconfirmed values that the owner already removed. */
+function withoutRemoved(incoming: BusinessKnowledge, removed: string[]): BusinessKnowledge {
+  const gone = new Set(removed);
+  const keep = <T>(list: KnowledgeList, items: KnowledgeValue<T>[]) =>
+    items.filter((item) => item.verified || !gone.has(`${list}:${listItemKey(list, item.value)}`));
+  const next: BusinessKnowledge = {
+    ...incoming,
+    serviceAreas: keep('serviceAreas', incoming.serviceAreas),
+    pricing: keep('pricing', incoming.pricing),
+    faqs: keep('faqs', incoming.faqs),
+    policies: keep('policies', incoming.policies),
+    advantages: keep('advantages', incoming.advantages),
+    paymentMethods: keep('paymentMethods', incoming.paymentMethods),
+  };
+  for (const key of KNOWLEDGE_SINGLES) {
+    if (gone.has(key) && !next[key]?.verified) delete next[key];
+  }
+  return next;
+}
+
 /**
  * Merge newly discovered or entered knowledge into what is stored. Items are
  * matched by a normalized key (price item, FAQ question, area name...); on a
  * match the more trusted value wins (see shouldReplace). Lead fields are owner
- * settings and always come from `current`.
+ * settings and always come from `current`. What the owner removed comes back
+ * only when the owner confirms it.
  */
 export function mergeKnowledge(
   current: BusinessKnowledge,
-  incoming: BusinessKnowledge,
+  discovered: BusinessKnowledge,
 ): BusinessKnowledge {
+  const incoming = withoutRemoved(discovered, current.removed ?? []);
   const openingHours = pick(current.openingHours, incoming.openingHours);
   const priceRange = pick(current.priceRange, incoming.priceRange);
   const targetAudience = pick(current.targetAudience, incoming.targetAudience);
   const tone = pick(current.tone, incoming.tone);
 
-  return {
+  const merged: BusinessKnowledge = {
     version: 1,
     ...(openingHours ? { openingHours } : {}),
     serviceAreas: mergeList(current.serviceAreas, incoming.serviceAreas, stringKey),
@@ -100,6 +157,9 @@ export function mergeKnowledge(
     paymentMethods: mergeList(current.paymentMethods, incoming.paymentMethods, stringKey),
     leadFields: current.leadFields,
   };
+  const present = knowledgeKeys(merged);
+  const removed = (current.removed ?? []).filter((key) => !present.has(key));
+  return removed.length ? { ...merged, removed } : merged;
 }
 
 /**

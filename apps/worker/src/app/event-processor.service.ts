@@ -157,7 +157,9 @@ export class EventProcessorService implements OnModuleInit {
         agentActivity: await this.agentActivity.summary(event.workspaceId),
       });
 
-      if (result.profile) {
+      // Only a profile discovered here is saved. Writing back the one that was
+      // read could undo an edit the owner made in the meantime.
+      if (result.profile && !existingProfile) {
         await this.profileRepo.upsert(result.profile);
       }
 

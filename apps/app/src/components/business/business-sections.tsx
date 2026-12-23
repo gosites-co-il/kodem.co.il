@@ -15,6 +15,7 @@ function linesOf(value: string): string[] {
     .filter(Boolean);
 }
 
+/** The basic details. What the agent knows beyond them is in KnowledgeReview. */
 export function BusinessSections({ record }: { record: BusinessRecordView }) {
   const identity = record.sections.identity;
   const contacts = record.sections.contacts;
@@ -26,7 +27,6 @@ export function BusinessSections({ record }: { record: BusinessRecordView }) {
   const email = valueOf(contacts, 'email');
   const address = valueOf(contacts, 'address');
   const social = valueOf(contacts, 'social');
-  const hours = record.sections.hours.map((field) => field.value).filter(Boolean);
   const offers = record.sections.offers.flatMap((field) => linesOf(field.value));
 
   const reach = [
@@ -93,19 +93,6 @@ export function BusinessSections({ record }: { record: BusinessRecordView }) {
           </ul>
         )}
       </section>
-
-      {hours.length > 0 ? (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">שעות פתיחה</h2>
-          <ul className="space-y-2">
-            {hours.map((hour) => (
-              <li key={hour} className="text-sm leading-6">
-                {hour}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </div>
   );
 }

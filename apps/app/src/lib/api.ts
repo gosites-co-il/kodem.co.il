@@ -8,6 +8,8 @@ import type {
   GuestSetupResult,
   BillingSnapshot,
   BusinessProfile,
+  BusinessDetails,
+  BusinessKnowledge,
   BusinessRecordView,
   BusinessTryResult,
   ChannelCatalogItem,
@@ -622,6 +624,13 @@ export const api = {
 
   getBusinessRecord() {
     return request<BusinessRecordView>('/workspace/business');
+  },
+
+  saveBusinessRecord(body: { revision?: string; details?: BusinessDetails; knowledge?: BusinessKnowledge }) {
+    return request<BusinessRecordView>('/workspace/business', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
   },
 
   refreshBusinessRecord() {

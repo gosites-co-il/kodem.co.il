@@ -11,6 +11,7 @@ import type {
 } from '@kodem/contracts';
 import { parseBusinessKnowledge } from '@kodem/contracts';
 import { filterAnsweredQuestions, knowledgeCoverage, knowledgeGaps } from '@kodem/workspace/bkm';
+import { detailsOf } from './business-profile-edit';
 import { readProvenance } from './profile-merge';
 
 export type { BusinessRecordField, BusinessRecordView };
@@ -85,14 +86,14 @@ export function recordFromProfile(
     field(
       'openingHours',
       'שעות פתיחה',
-      provenance.extras?.openingHours ?? knowledge.openingHours?.value.text,
-      provenance.extras?.openingHours
-        ? labelFor('openingHours')
-        : knowledgeSourceLabel(knowledge.openingHours?.source, knowledge.openingHours?.verified),
+      knowledge.openingHours?.value.text,
+      knowledgeSourceLabel(knowledge.openingHours?.source, knowledge.openingHours?.verified),
     ),
   ].filter((item): item is BusinessRecordField => !!item);
 
   return {
+    revision: profile.updatedAt.toISOString(),
+    details: detailsOf(profile),
     crawling,
     syncStatus: provenance.lastSyncStatus,
     syncMessage: provenance.lastSyncMessage,

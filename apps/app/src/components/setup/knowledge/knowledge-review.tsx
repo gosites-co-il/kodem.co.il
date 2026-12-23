@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
-import { Check, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type {
   BusinessKnowledge,
   FaqItem,
@@ -63,6 +63,14 @@ const GAP_QUESTIONS: Partial<Record<KnowledgeTopic, { question: string; placehol
 
 const MAX_GAP_QUESTIONS = 4;
 
+/**
+ * review: onboarding, with a few questions about what is missing.
+ * edit: the profile page, where the owner can also add to every list.
+ * view: for members who may not edit.
+ */
+type KnowledgeMode = 'review' | 'edit' | 'view';
+const ModeContext = createContext<KnowledgeMode>('review');
+
 // ---------------------------------------------------------------------------
 // Item row: value + source + confirm / edit / remove
 // ---------------------------------------------------------------------------
@@ -86,6 +94,7 @@ function ItemRow({
   onRemove?: () => void;
   disabled?: boolean;
 }) {
+  const mode = useContext(ModeContext);
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
 
@@ -152,21 +161,23 @@ function ItemRow({
       >
         {meta.verified ? 'אישרת' : SOURCE_LABEL[meta.source]}
       </span>
-      <div className="flex shrink-0 items-center gap-0.5">
-        {!meta.verified ? (
-          <IconButton label="אישור" onClick={onConfirm} disabled={disabled}>
-            <Check className="size-3.5" />
+      {mode === 'view' ? null : (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {!meta.verified ? (
+            <IconButton label="אישור" onClick={onConfirm} disabled={disabled}>
+              <Check className="size-3.5" />
+            </IconButton>
+          ) : null}
+          <IconButton label="עריכה" onClick={startEdit} disabled={disabled}>
+            <Pencil className="size-3.5" />
           </IconButton>
-        ) : null}
-        <IconButton label="עריכה" onClick={startEdit} disabled={disabled}>
-          <Pencil className="size-3.5" />
-        </IconButton>
-        {onRemove ? (
-          <IconButton label="הסרה" onClick={onRemove} disabled={disabled}>
-            <Trash2 className="size-3.5" />
-          </IconButton>
-        ) : null}
-      </div>
+          {onRemove ? (
+            <IconButton label="הסרה" onClick={onRemove} disabled={disabled}>
+              <Trash2 className="size-3.5" />
+            </IconButton>
+          ) : null}
+        </div>
+      )}
     </li>
   );
 }
@@ -196,12 +207,98 @@ function IconButton({
   );
 }
 
-function Section({ title, children, empty }: { title: string; children: ReactNode; empty?: boolean }) {
-  if (empty) return null;
+/** "Add" button that opens a small form. All fields are required unless marked optional. */
+function AddItem({
+  label,
+  fields,
+  disabled,
+  onAdd,
+}: {
+  label: string;
+  fields: { key: string; label: string; multiline?: boolean; optional?: boolean }[];
+  disabled?: boolean;
+  onAdd: (values: Record<string, string>) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string> | null>(null);
+
+  if (!values) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setValues({})}
+        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+      >
+        <Plus className="size-3.5" aria-hidden />
+        {label}
+      </button>
+    );
+  }
+
+  const ready = fields.every((f) => f.optional || values[f.key]?.trim());
+  return (
+    <form
+      className="w-full space-y-2 rounded-lg border bg-muted/30 p-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!ready) return;
+        onAdd(Object.fromEntries(fields.map((f) => [f.key, values[f.key]?.trim() ?? ''])));
+        setValues(null);
+      }}
+    >
+      {fields.map((field, i) => {
+        const common = {
+          value: values[field.key] ?? '',
+          'aria-label': field.label,
+          placeholder: field.label,
+          autoFocus: i === 0,
+          onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [field.key]: e.target.value })),
+        };
+        return field.multiline ? (
+          <Textarea key={field.key} rows={3} className="text-sm" {...common} />
+        ) : (
+          <Input key={field.key} className="h-9 text-sm" {...common} />
+        );
+      })}
+      <div className="flex gap-1.5">
+        <button
+          type="submit"
+          disabled={disabled || !ready}
+          className="rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          הוספה
+        </button>
+        <button
+          type="button"
+          className="rounded-md px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
+          onClick={() => setValues(null)}
+        >
+          ביטול
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Section({
+  title,
+  children,
+  empty,
+  add,
+}: {
+  title: string;
+  children: ReactNode;
+  empty?: boolean;
+  /** Shown only in edit mode, where empty sections stay visible. */
+  add?: ReactNode;
+}) {
+  const canAdd = useContext(ModeContext) === 'edit' && Boolean(add);
+  if (empty && !canAdd) return null;
   return (
     <section className="space-y-1 rounded-xl border bg-card p-3">
       <h3 className="px-1 text-xs font-semibold text-muted-foreground">{title}</h3>
-      <ul className="divide-y divide-border/60">{children}</ul>
+      {empty ? null : <ul className="divide-y divide-border/60">{children}</ul>}
+      {canAdd ? <div className="flex flex-wrap gap-1">{add}</div> : null}
     </section>
   );
 }
@@ -224,22 +321,29 @@ function removeAt<T>(list: T[], index: number): T[] {
 // Review
 // ---------------------------------------------------------------------------
 
-export function KnowledgeReview({
-  knowledge,
-  onChange,
-  disabled,
-}: {
+interface KnowledgeReviewProps {
   knowledge: BusinessKnowledge;
   onChange: (next: BusinessKnowledge) => void;
   disabled?: boolean;
-}) {
+}
+
+export function KnowledgeReview({ mode = 'review', ...props }: KnowledgeReviewProps & { mode?: KnowledgeMode }) {
+  return (
+    <ModeContext.Provider value={mode}>
+      <KnowledgeSections {...props} />
+    </ModeContext.Provider>
+  );
+}
+
+function KnowledgeSections({ knowledge, onChange, disabled }: KnowledgeReviewProps) {
+  const mode = useContext(ModeContext);
   const coverage = Math.round(knowledgeCoverage(knowledge) * 100);
   const gaps = useMemo(
     () =>
       knowledgeGaps(knowledge)
         .filter((topic) => ANSWERABLE_TOPICS.includes(topic) && GAP_QUESTIONS[topic])
-        .slice(0, MAX_GAP_QUESTIONS),
-    [knowledge],
+        .slice(0, mode === 'edit' ? undefined : MAX_GAP_QUESTIONS),
+    [knowledge, mode],
   );
 
   function setList<K extends ListKey>(key: K, list: BusinessKnowledge[K]) {
@@ -262,6 +366,17 @@ export function KnowledgeReview({
     ));
   }
 
+  function addString(key: 'serviceAreas' | 'advantages' | 'paymentMethods', button: string, label: string) {
+    return (
+      <AddItem
+        label={button}
+        disabled={disabled}
+        fields={[{ key: 'value', label }]}
+        onAdd={(v) => setList(key, [...knowledge[key], ownerValue(v['value'])])}
+      />
+    );
+  }
+
   const hours = knowledge.openingHours;
   const priceRange = knowledge.priceRange;
   const hasWhenWhere = Boolean(hours) || knowledge.serviceAreas.length > 0;
@@ -282,11 +397,19 @@ export function KnowledgeReview({
         </div>
         <Progress value={coverage} className="h-1.5" dir="ltr" aria-label={`כיסוי ידע ${coverage}%`} />
         <p className="text-xs text-muted-foreground">
-          אשרו מה שנכון, תקנו מה שלא, וענו על השאלות למטה כדי שהסוכן ידע יותר.
+          {mode === 'view'
+            ? 'רק מי שמנהל את ההגדרות יכול לערוך את הידע.'
+            : mode === 'edit'
+              ? 'כל שינוי נשמר מיד, והסוכן משתמש בו כבר בתשובה הבאה.'
+              : 'אשרו מה שנכון, תקנו מה שלא, וענו על השאלות למטה כדי שהסוכן ידע יותר.'}
         </p>
       </div>
 
-      <Section title="מתי ואיפה" empty={!hasWhenWhere}>
+      <Section
+        title="מתי ואיפה"
+        empty={!hasWhenWhere}
+        add={addString('serviceAreas', 'הוספת אזור שירות', 'אזור שירות')}
+      >
         {hours ? (
           <ItemRow
             meta={hours}
@@ -305,7 +428,33 @@ export function KnowledgeReview({
         {stringRows('serviceAreas', 'אזור שירות')}
       </Section>
 
-      <Section title="מה אתם מוכרים ובכמה" empty={!hasOffer}>
+      <Section
+        title="מה אתם מוכרים ובכמה"
+        empty={!hasOffer}
+        add={
+          <>
+            <AddItem
+              label="הוספת מחיר"
+              disabled={disabled}
+              fields={[
+                { key: 'item', label: 'שירות או מוצר' },
+                { key: 'price', label: 'מחיר, למשל 120 או 120–180' },
+                { key: 'note', label: 'הערה (לא חובה)', optional: true },
+              ]}
+              onAdd={(v) => {
+                const next: PriceItem = {
+                  item: v['item'],
+                  currency: 'ILS',
+                  ...(parsePriceText(v['price']) ?? {}),
+                  ...(v['note'] ? { note: v['note'] } : {}),
+                };
+                setList('pricing', [...knowledge.pricing, ownerValue(next)]);
+              }}
+            />
+            {addString('paymentMethods', 'הוספת אמצעי תשלום', 'אמצעי תשלום')}
+          </>
+        }
+      >
         {knowledge.pricing.map((item, i) => (
           <ItemRow
             key={`price-${i}`}
@@ -314,6 +463,7 @@ export function KnowledgeReview({
             fields={[
               { key: 'item', label: 'שירות או מוצר', value: item.value.item },
               { key: 'price', label: 'מחיר', value: formatPrice(item.value), dir: 'ltr' },
+              { key: 'note', label: 'הערה (לא חובה)', value: item.value.note ?? '' },
             ]}
             onConfirm={() => setList('pricing', replaceAt(knowledge.pricing, i, confirmValue(item)))}
             onSave={(v) => {
@@ -323,6 +473,7 @@ export function KnowledgeReview({
                 item: name,
                 currency: item.value.currency,
                 ...(parsePriceText(v['price'] ?? '') ?? {}),
+                ...(v['note']?.trim() ? { note: v['note'].trim() } : {}),
               };
               setList('pricing', replaceAt(knowledge.pricing, i, ownerValue(next)));
             }}
@@ -334,6 +485,7 @@ export function KnowledgeReview({
                 {formatPrice(item.value)}
               </span>
             ) : null}
+            {item.value.note ? <p className="text-xs text-muted-foreground">{item.value.note}</p> : null}
           </ItemRow>
         ))}
         {priceRange ? (
@@ -352,7 +504,23 @@ export function KnowledgeReview({
         {stringRows('paymentMethods', 'אמצעי תשלום')}
       </Section>
 
-      <Section title="שאלות נפוצות" empty={knowledge.faqs.length === 0}>
+      <Section
+        title="שאלות נפוצות"
+        empty={knowledge.faqs.length === 0}
+        add={
+          <AddItem
+            label="הוספת שאלה ותשובה"
+            disabled={disabled}
+            fields={[
+              { key: 'question', label: 'שאלה' },
+              { key: 'answer', label: 'תשובה', multiline: true },
+            ]}
+            onAdd={(v) =>
+              setList('faqs', [...knowledge.faqs, ownerValue({ question: v['question'], answer: v['answer'] })])
+            }
+          />
+        }
+      >
         {knowledge.faqs.map((item, i) => (
           <ItemRow
             key={`faq-${i}`}
@@ -375,7 +543,20 @@ export function KnowledgeReview({
         ))}
       </Section>
 
-      <Section title="מדיניות" empty={knowledge.policies.length === 0}>
+      <Section
+        title="מדיניות"
+        empty={knowledge.policies.length === 0}
+        add={
+          <AddItem
+            label="הוספת מדיניות"
+            disabled={disabled}
+            fields={[{ key: 'text', label: 'למשל: ביטול עד 24 שעות לפני ללא חיוב', multiline: true }]}
+            onAdd={(v) =>
+              setList('policies', [...knowledge.policies, ownerValue<PolicyItem>({ kind: 'other', text: v['text'] })])
+            }
+          />
+        }
+      >
         {knowledge.policies.map((item, i) => (
           <ItemRow
             key={`policy-${i}`}
@@ -397,7 +578,11 @@ export function KnowledgeReview({
         ))}
       </Section>
 
-      <Section title="למי אתם מדברים ואיך" empty={!hasVoice}>
+      <Section
+        title="למי אתם מדברים ואיך"
+        empty={!hasVoice}
+        add={addString('advantages', 'הוספת יתרון', 'יתרון')}
+      >
         {knowledge.targetAudience ? (
           <ItemRow
             meta={knowledge.targetAudience}
@@ -430,7 +615,7 @@ export function KnowledgeReview({
         ) : null}
       </Section>
 
-      {gaps.length > 0 ? (
+      {gaps.length > 0 && mode !== 'view' ? (
         <GapQuestions
           gaps={gaps}
           disabled={disabled}

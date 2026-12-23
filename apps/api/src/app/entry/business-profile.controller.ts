@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
+  NotFoundException,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import type { PlatformContext } from '@kodem/contracts';
@@ -15,15 +18,28 @@ import { cleanAiModelId, describeAiChat, listAiChatModels } from '@kodem/platfor
 import { ConnectionService } from '@kodem/platform/connections';
 import {
   BusinessIntelligenceService,
+  BusinessProfileChangedError,
+  BusinessProfileEditService,
+  BusinessProfileNotFoundError,
   BusinessProfileSyncService,
+  InvalidBusinessDetailsError,
   WorkspaceSetupService,
   factValue,
   isCrawling,
   recordFromProfile,
   recordFromSetup,
+  type BusinessProfileEdit,
 } from '@kodem/platform/workspace';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
+
+const INVALID_DETAILS: Record<InvalidBusinessDetailsError['field'], string> = {
+  details: 'הפרטים לא תקינים',
+  name: 'שם העסק הוא שדה חובה',
+  website: 'כתובת האתר לא תקינה',
+};
 
 @Controller('workspace/business')
 @UseGuards(JwtAuthGuard)
@@ -32,6 +48,7 @@ export class BusinessProfileController {
   private readonly profiles = new BusinessProfileRepository();
   private readonly reports = new BusinessReportRepository();
   private readonly intelligence = new BusinessIntelligenceService();
+  private readonly edits = new BusinessProfileEditService();
   private readonly sync = new BusinessProfileSyncService(new ConnectionService());
 
   @Get()
@@ -44,6 +61,29 @@ export class BusinessProfileController {
       return recordFromProfile(profile, report, crawling);
     }
     return recordFromSetup(state.setup);
+  }
+
+  /** The owner edits the details and knowledge the agent answers from. */
+  @Put()
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions('workspace.settings.update')
+  async update(@CurrentContext() context: PlatformContext, @Body() body: BusinessProfileEdit | undefined) {
+    try {
+      const profile = await this.edits.save(context.workspace.id, context.user.id, body ?? {});
+      const report = await this.reports.findByWorkspace(context.workspace.id);
+      return recordFromProfile(profile, report, false);
+    } catch (err) {
+      if (err instanceof BusinessProfileNotFoundError) {
+        throw new NotFoundException('אין עדיין פרופיל עסק. סיימו קודם את ההרשמה');
+      }
+      if (err instanceof BusinessProfileChangedError) {
+        throw new ConflictException('הפרופיל השתנה בינתיים. טענו אותו מחדש ונסו שוב');
+      }
+      if (err instanceof InvalidBusinessDetailsError) {
+        throw new BadRequestException(INVALID_DETAILS[err.field]);
+      }
+      throw err;
+    }
   }
 
   @Post('refresh')

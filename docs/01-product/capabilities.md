@@ -20,8 +20,9 @@ Concept: [`vision.md`](../00-foundation/vision.md). Gaps per step of the flow: [
 
 | Capability | Notes |
 |------------|-------|
-| Business discovery | By business name or link; the owner confirms and edits during onboarding. There is no editing afterwards |
-| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed. Except for Telegram, the Channel must be configured separately after connecting, or replies fail |
+| Business discovery | By business name or link; the owner confirms and edits during onboarding |
+| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed. Connecting WhatsApp or Telegram also configures the Channel; Instagram and Messenger need it configured separately, or replies fail |
+| Business knowledge | Owner and Admin confirm, correct, add and remove the facts the Agent answers from, on the business profile page |
 | Agent controls | Off until the owner tries the agent and turns it on; then on/off per Workspace, Channel and conversation; custom handoff message |
 | Try your Agent | Chat with the Agent before connecting a Channel |
 | Conversations inbox | All channels, plus a public lead form (`/f/<slug>`) |

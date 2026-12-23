@@ -156,6 +156,8 @@ export interface BusinessKnowledge {
   tone?: KnowledgeValue<string>;
   paymentMethods: KnowledgeValue<string>[];
   leadFields: LeadFieldSpec[];
+  /** Keys of items the owner removed or renamed. Discovery and syncs do not bring them back. */
+  removed?: string[];
 }
 
 export const DEFAULT_LEAD_FIELDS: readonly LeadFieldSpec[] = [
@@ -304,6 +306,9 @@ export function parseBusinessKnowledge(raw: unknown): BusinessKnowledge {
   const priceRange = parseKnowledgeValue(raw['priceRange'], parseString);
   const targetAudience = parseKnowledgeValue(raw['targetAudience'], parseString);
   const tone = parseKnowledgeValue(raw['tone'], parseString);
+  const removed = Array.isArray(raw['removed'])
+    ? raw['removed'].filter((key): key is string => typeof key === 'string' && key !== '')
+    : [];
   return {
     version: 1,
     ...(openingHours ? { openingHours } : {}),
@@ -317,5 +322,6 @@ export function parseBusinessKnowledge(raw: unknown): BusinessKnowledge {
     ...(tone ? { tone } : {}),
     paymentMethods: parseList(raw['paymentMethods'], parseString),
     leadFields: parseLeadFields(raw['leadFields']),
+    ...(removed.length ? { removed } : {}),
   };
 }

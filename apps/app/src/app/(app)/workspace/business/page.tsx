@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { BusinessRecordView } from '@kodem/contracts';
+import type { BusinessDetails, BusinessKnowledge, BusinessRecordView } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
+import { can } from '../../../../lib/auth/permissions';
+import { useAuth } from '../../../../providers/auth-provider';
+import { BusinessDetailsForm } from '../../../../components/business/business-details-form';
 import { BusinessSections } from '../../../../components/business/business-sections';
+import { KnowledgeReview } from '../../../../components/setup/knowledge/knowledge-review';
 
 function updatedJustNow(syncedAt?: string): boolean {
   if (!syncedAt) return false;
@@ -24,7 +28,10 @@ function statusLabel(record: BusinessRecordView, syncing: boolean): string {
 
 export default function BusinessProfilePage() {
   const [record, setRecord] = useState<BusinessRecordView | null>(null);
+  const { role } = useAuth();
   const [syncing, setSyncing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -62,6 +69,24 @@ export default function BusinessProfilePage() {
     }
   }
 
+  async function save(edit: { details?: BusinessDetails; knowledge?: BusinessKnowledge }) {
+    if (!record) return;
+    setSaving(true);
+    setError(null);
+    try {
+      setRecord(await api.saveBusinessRecord({ revision: record.revision, ...edit }));
+      if (edit.details) setEditingDetails(false);
+    } catch (err) {
+      const message = isApiError(err) ? err.message : 'השמירה נכשלה. נסו שוב.';
+      // Someone else, or a sync, saved first: show what is stored now.
+      if (isApiError(err) && err.status === 409 && !edit.details) await load();
+      setError(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const canEdit = Boolean(record?.revision) && can(role, 'workspace.settings.update');
   const note = record ? statusLabel(record, syncing) : '';
 
   return (
@@ -72,13 +97,46 @@ export default function BusinessProfilePage() {
           <Button type="button" variant="outline" asChild>
             <Link href={ROUTES.workspaceBusinessTry}>בדיקת אתר</Link>
           </Button>
-          <Button type="button" onClick={() => void refresh()} disabled={syncing}>
+          <Button type="button" onClick={() => void refresh()} disabled={syncing || saving || editingDetails}>
             רענון
           </Button>
         </div>
       </div>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {record ? <BusinessSections record={record} /> : <p className="text-sm">טוען…</p>}
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {!record ? (
+        <p className="text-sm">טוען…</p>
+      ) : editingDetails && record.details ? (
+        <BusinessDetailsForm
+          details={record.details}
+          saving={saving}
+          onSave={(details) => void save({ details })}
+          onCancel={() => setEditingDetails(false)}
+        />
+      ) : (
+        <div className="space-y-4">
+          <BusinessSections record={record} />
+          {canEdit ? (
+            <Button type="button" variant="outline" disabled={saving || syncing} onClick={() => setEditingDetails(true)}>
+              עריכת הפרטים
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {record?.revision ? (
+        <section className="space-y-3" aria-busy={saving}>
+          <h2 className="text-lg font-semibold">מה הסוכן יודע</h2>
+          <KnowledgeReview
+            knowledge={record.knowledge}
+            onChange={(knowledge) => void save({ knowledge })}
+            disabled={saving || syncing || editingDetails}
+            mode={canEdit ? 'edit' : 'view'}
+          />
+        </section>
+      ) : null}
     </main>
   );
 }

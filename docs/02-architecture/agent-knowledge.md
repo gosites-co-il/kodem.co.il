@@ -52,6 +52,15 @@ Every knowledge item carries `value`, `source`, `confidence`, `verified` and `up
 1. A value the owner verified is never replaced by an unverified one.
 2. Otherwise by source: owner, Google Business, schema.org, Facebook and Instagram, website, AI.
 3. Same source: the newer value, unless it is less certain.
+4. What the owner removed or renamed is kept as a key in `knowledge.removed`, and an unverified value with that key is ignored.
+
+## Owner edits
+
+`PUT /api/workspace/business` (`workspace.settings.update`) saves the details, the knowledge, or both through `BusinessProfileEditService`, and emits `business_profile.field.updated`.
+
+- `applyOwnerEdit` takes sources from what is stored, not from the client: a changed value becomes the owner's, an untouched one stays as it was.
+- The body carries the `revision` that was read. If the profile was saved since, the answer is 409 and nothing is written.
+- Connection sync merges into the profile as it is at save time, and the worker writes a profile only when it discovered a new one, so neither undoes an edit.
 
 ## Answering one message
 
@@ -66,7 +75,7 @@ Every knowledge item carries `value`, `source`, `confidence`, `verified` and `up
 
 If there is no AI key, the `ai_requests` quota is used up, or the model fails, a keyword answerer replies from the same facts.
 
-"Try your Agent" (`agent-try.service.ts`) uses the same profile, knowledge and engine, so its answers represent the real ones. It saves nothing.
+"Try your Agent" (`agent-try.service.ts`) uses the same profile, knowledge and engine, so its answers represent the real ones. It saves only that the owner tried.
 
 ## Example
 
@@ -83,7 +92,7 @@ A salon has one price: haircut, 120 ₪, read from its website and not confirmed
 
 | Memory | Today | Planned |
 |--------|-------|---------|
-| About the business | The profile, shared by all conversations | Editable by the owner (F2), completed from real questions (B2) |
+| About the business | The profile, shared by all conversations | Editable by the owner. Next: completed from real questions (B2) |
 | About this conversation | The last 12 messages | No change planned |
 | About this customer | None. Contact and lead exist in the CRM, but the Agent does not read them | Name, open lead, last need and a summary of earlier conversations (B6) |
 
@@ -97,7 +106,7 @@ A salon has one price: haircut, 120 ₪, read from its website and not confirmed
 | Merge order between sources | `libs/workspace/bkm/src/lib/knowledge-merge.ts` |
 | When the Agent may answer | `libs/platform/agent/src/lib/agent-gate.ts` |
 
-The mapping exists twice. A new fact must be added in both places, or "Try your Agent" stops matching the real Agent. F2 or F4 should merge them.
+The mapping exists twice. A new fact must be added in both places, or "Try your Agent" stops matching the real Agent. F4 should merge them.
 
 ## Known weaknesses
 
@@ -106,7 +115,6 @@ The mapping exists twice. A new fact must be added in both places, or "Try your 
 | Instructions are written by the model but labelled in the prompt as additional instructions from the owner. The onboarding review does not show them, and `instructions` is accepted as a cited source | An invented sentence can pass the certainty rule | F4 |
 | `verified` and `confidence` are not passed to the model | A misread price is stated as confidently as a confirmed one | F4 |
 | The certainty rule checks that a source exists, not that the reply matches it | A wrong number that cites `pricing` passes | F4 |
-| Knowledge can be written only by onboarding and connection sync | The owner cannot correct the Agent afterwards | F2 |
 | `goBack` from the connections step deletes the profile | Knowledge the owner confirmed is lost | F3 |
 | `missingTopics` is saved per message and never aggregated | The Agent does not improve from real questions | B2 |
 | No customer context | A returning customer is a stranger | B6 |
@@ -117,7 +125,7 @@ Task ids refer to [`backlog.md`](../01-product/backlog.md).
 
 The single structured profile is the right base for small businesses: cheap, inspectable, and correctable by the owner. Extend it in this order, and keep the rule that only the owner or an official source confirms a fact.
 
-1. **Editable.** One screen and one write path that emits an event and marks values as owner-verified.
+1. **Editable (done).** One screen and one write path that emits an event and marks values as owner-verified.
 2. **Trustworthy.** Only owner-approved facts reach the Agent (decided 2026-12-23), and the owner sees and edits the instructions.
 3. **Self-improving.** Unanswered questions become a list. One answer from the owner becomes an FAQ item.
 4. **Aware of the customer.** Add the contact's name, open lead, last need and a summary of earlier conversations (decided 2026-12-23), only from the same Workspace and the same contact. The summary is context, never a source for facts about the business. The owner can see and delete it.

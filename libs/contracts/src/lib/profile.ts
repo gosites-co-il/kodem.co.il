@@ -52,7 +52,24 @@ export interface BusinessRecordField {
   sourceLabel: string;
 }
 
+/** The basic facts about the business that the owner can edit. */
+export interface BusinessDetails {
+  name: string;
+  industry: string;
+  description: string;
+  website: string;
+  phones: string[];
+  emails: string[];
+  addresses: string[];
+  services: string[];
+  products: string[];
+}
+
 export interface BusinessRecordView {
+  /** Sent back when saving, so an edit made on an old copy is refused. Missing until the profile exists. */
+  revision?: string;
+  /** Editable details. Missing until the profile exists. */
+  details?: BusinessDetails;
   crawling: boolean;
   syncStatus?: ProfileSyncStatus;
   syncMessage?: string;
