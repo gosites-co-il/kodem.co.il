@@ -14,7 +14,7 @@ export interface WebSearchConfig {
 
 const DEFAULT_MODELS: Record<WebSearchProviderId, string> = {
   openai: 'gpt-4.1-mini',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
 };
 
 export type WebSearchProviderErrorKind =

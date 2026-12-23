@@ -32,7 +32,7 @@ describe('resolveWebSearchConfig', () => {
       AI_SEARCH_PROVIDER: 'gemini',
       AI_API_KEY: 'k1',
     });
-    expect(config).toEqual({ id: 'gemini', apiKey: 'k1', model: 'gemini-2.5-flash' });
+    expect(config).toEqual({ id: 'gemini', apiKey: 'k1', model: 'gemini-3.5-flash-lite' });
   });
 
   it('does not reuse AI_API_KEY for a different provider', () => {
@@ -172,13 +172,13 @@ describe('GeminiWebSearchProvider', () => {
       ],
     });
     const provider = new GeminiWebSearchProvider(
-      { id: 'gemini', apiKey: 'secret', model: 'gemini-2.5-flash' },
+      { id: 'gemini', apiKey: 'secret', model: 'gemini-3.5-flash-lite' },
       impl,
     );
     const result = await provider.search(request);
     const body = JSON.parse(String(calls[0].init.body));
     expect(calls[0].url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
     );
     expect(calls[0].url).not.toContain('secret');
     expect(new Headers(calls[0].init.headers).get('x-goog-api-key')).toBe('secret');
