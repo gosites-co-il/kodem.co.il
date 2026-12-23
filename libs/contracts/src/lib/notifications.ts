@@ -14,11 +14,21 @@ export type NotificationOutboxStatus =
   | 'sent'
   | 'failed';
 
+/** What a person reads in a notification. */
+export interface NotificationContent {
+  paragraphs: string[];
+  /** Someone else's words, such as a customer's message. */
+  quote?: string;
+  action?: { label: string; url: string };
+}
+
 export interface NotificationPayload {
   type: NotificationType;
   to: string;
   subject?: string;
   data: Record<string, unknown>;
+  /** Without it the raw `data` is sent: internal mail only. */
+  content?: NotificationContent;
   workspaceId?: string;
   userId?: string;
 }

@@ -1,6 +1,6 @@
 import type { NotificationPayload } from '@kodem/contracts';
+import { renderMail } from './mail.content';
 import {
-  formatMailBody,
   mailLaneFor,
   type MailLane,
   type MailMessage,
@@ -56,8 +56,9 @@ export class MailRouter {
     const message: MailMessage = {
       to: payload.to,
       from: fromForLane(lane),
-      subject: payload.subject ?? payload.type,
-      text: formatMailBody(payload),
+      // Names in a subject come from customers: keep it on one line.
+      subject: (payload.subject ?? payload.type).replace(/\s+/g, ' ').trim(),
+      ...renderMail(payload),
       type: payload.type,
     };
     await provider.send(message);

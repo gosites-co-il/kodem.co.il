@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../../providers/auth-provider';
+import { api } from '../../lib/api';
 import { ROUTES } from '../../lib/constants';
 import { guardRouteForWorkspace } from '../../lib/entry/routes';
 
@@ -28,6 +30,11 @@ function hasGuestBootstrapParam(): boolean {
   );
 }
 
+/** Links in emails name their workspace; the owner may be in another one. */
+function linkedWorkspaceId(): string | null {
+  return new URLSearchParams(window.location.search).get('workspaceId');
+}
+
 /**
  * Enforces login + setup ↔ dashboard for the active workspace.
  * Middleware is the first line; this gate covers expired/missing client sessions.
@@ -38,10 +45,42 @@ function hasGuestBootstrapParam(): boolean {
  * that remounts the whole tree (page flicker).
  */
 export function EntryGate({ children }: { children: ReactNode }) {
-  const { isLoading, isAuthenticated, workspace } = useAuth();
+  const { isLoading, isAuthenticated, workspace, setSession } = useAuth();
+  const [noAccessTo, setNoAccessTo] = useState<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const onSetup = pathname.startsWith(ROUTES.setup);
+  const [linked, setLinked] = useState<string | null>(null);
+  const switchTo = isAuthenticated && linked && workspace && linked !== workspace.id ? linked : null;
+
+  // Read after the navigation is committed: during render the address bar may
+  // still show the previous page.
+  useLayoutEffect(() => {
+    setLinked(linkedWorkspaceId());
+  }, [pathname, isAuthenticated]);
+
+  useEffect(() => {
+    if (!switchTo || switchTo === noAccessTo) return;
+    let cancelled = false;
+    api
+      .switchWorkspace(switchTo)
+      .then((result) => {
+        if (cancelled) return;
+        setSession({
+          user: result.user,
+          workspace: result.workspace,
+          role: result.role,
+          token: result.accessToken ?? result.token,
+          impersonating: Boolean(result.impersonating),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setNoAccessTo(switchTo);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [switchTo, noAccessTo, setSession]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -54,11 +93,13 @@ export function EntryGate({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (switchTo) return;
+
     const redirect = guardRouteForWorkspace(pathname, workspace);
     if (redirect) {
       router.replace(redirect);
     }
-  }, [isLoading, isAuthenticated, onSetup, pathname, router, workspace]);
+  }, [isLoading, isAuthenticated, onSetup, pathname, router, switchTo, workspace]);
 
   if (isLoading) {
     return <EntryGateFallback />;
@@ -69,6 +110,20 @@ export function EntryGate({ children }: { children: ReactNode }) {
     if (onSetup) {
       return <>{children}</>;
     }
+    return <EntryGateFallback />;
+  }
+
+  if (switchTo && switchTo === noAccessTo) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm">לא הצלחנו לפתוח את העסק שהקישור שייך אליו. ייתכן שאין לך גישה אליו.</p>
+        <Link href={ROUTES.dashboard} className="text-sm font-medium underline">
+          לדשבורד
+        </Link>
+      </div>
+    );
+  }
+  if (switchTo) {
     return <EntryGateFallback />;
   }
 

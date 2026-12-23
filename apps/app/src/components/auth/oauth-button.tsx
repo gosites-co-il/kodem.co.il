@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { cn } from '@kodem/design-system/lib/utils';
 import { getOAuthUrl } from '../../lib/api';
+import { rememberOAuthNext } from '../../lib/entry/entry-flow';
 import {
   FacebookIcon,
   GitHubIcon,
@@ -44,6 +45,7 @@ export function OAuthButton({
     if (disabled) return;
     if (onBeforeNavigate && !onBeforeNavigate()) return;
     setIsLoading(true);
+    rememberOAuthNext(new URLSearchParams(window.location.search).get('next'));
     window.location.href = getOAuthUrl(provider);
   }
 

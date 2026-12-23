@@ -641,6 +641,19 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'database-url'
           value: databaseUrl
         }
+        // Same values as the api: credentials it encrypts are decrypted here.
+        {
+          name: 'connection-credentials-key'
+          value: empty(connectionCredentialsKey) ? 'connection-credentials-key-change-me' : connectionCredentialsKey
+        }
+        {
+          name: 'ai-api-key'
+          value: empty(aiApiKey) ? 'ai-api-key' : aiApiKey
+        }
+        {
+          name: 'resend-api-key'
+          value: empty(resendApiKey) ? 'resend-api-key' : resendApiKey
+        }
       ]
     }
     template: {
@@ -658,6 +671,15 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'WORKER_PORT', value: '3334' }
             { name: 'WORKER_POLL_MS', value: '2000' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            // The agent runs here: it decrypts channel credentials, calls the model
+            // and emails the owner a link to the conversation.
+            { name: 'APP_URL', value: resolvedAppUrl }
+            { name: 'CONNECTION_CREDENTIALS_KEY', secretRef: 'connection-credentials-key' }
+            { name: 'AI_PROVIDER', value: aiProvider }
+            { name: 'AI_API_KEY', secretRef: 'ai-api-key' }
+            { name: 'MAIL_FROM', value: mailFrom }
+            { name: 'SYSTEM_MAIL_PROVIDER', value: systemMailProvider }
+            { name: 'RESEND_API_KEY', secretRef: 'resend-api-key' }
           ]
           probes: [
             {

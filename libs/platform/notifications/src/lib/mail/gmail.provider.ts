@@ -37,6 +37,7 @@ export class GmailSmtpProvider implements MailProvider {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      html: message.html,
     });
   }
 }

@@ -19,6 +19,7 @@ export class ResendMailProvider implements MailProvider {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      html: message.html,
     });
 
     if (error) {

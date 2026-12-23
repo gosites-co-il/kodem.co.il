@@ -4,5 +4,13 @@
   "sourceRoot": "libs/platform/notifications/src",
   "projectType": "library",
   "tags": ["scope:platform", "type:feature"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/platform/notifications"],
+      "options": {
+        "jestConfig": "libs/platform/notifications/jest.config.cts"
+      }
+    }
+  }
 }

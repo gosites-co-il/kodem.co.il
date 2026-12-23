@@ -66,11 +66,8 @@ export function middleware(request: NextRequest) {
       return NextResponse.next();
     }
     const loginUrl = new URL(ROUTES.login, request.url);
-    const nextPath =
-      request.nextUrl.search && (websiteUrl || businessName)
-        ? `${pathname}${request.nextUrl.search}`
-        : pathname;
-    loginUrl.searchParams.set('next', nextPath);
+    // Keep the query: a link from an email names the conversation there.
+    loginUrl.searchParams.set('next', `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(loginUrl);
   }
 

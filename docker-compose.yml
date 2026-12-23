@@ -100,6 +100,11 @@ services:
       WORKER_PORT: 3334
       DATABASE_URL: postgresql://kodem:${POSTGRES_PASSWORD}@postgres:5432/kodem
       WORKER_POLL_MS: ${WORKER_POLL_MS:-2000}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      # Must match the api, which encrypts the channel credentials.
+      CONNECTION_CREDENTIALS_KEY: ${CONNECTION_CREDENTIALS_KEY:-connection-credentials-key-change-me}
 
   app:
     image: ${REGISTRY_PREFIX-}kodem-app:${IMAGE_TAG:-dev}

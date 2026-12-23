@@ -15,6 +15,7 @@ import { setToken } from '../../lib/auth/storage';
 import { claimGuestWorkspaceIfPending } from '../../lib/auth/claim-guest';
 import { api } from '../../lib/api';
 import { ROUTES } from '../../lib/constants';
+import { takeOAuthNext } from '../../lib/entry/entry-flow';
 import { useAuth } from '../../providers/auth-provider';
 import {
   clearPendingSignupConsent,
@@ -86,7 +87,7 @@ export function AuthCallbackHandler() {
           workspace: me.workspace,
           role: me.role,
         });
-        router.replace(ROUTES.entry);
+        router.replace(takeOAuthNext() ?? ROUTES.entry);
       } catch {
         if (!cancelled) {
           setError('לא ניתן להשלים את ההתחברות. נסו שוב.');

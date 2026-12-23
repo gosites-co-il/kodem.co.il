@@ -1,6 +1,7 @@
 import {
   effectiveAgentStatus,
   handoffMessageFor,
+  isAgentChannel,
   type AgentChannel,
   type AgentMessage,
   type AgentTurnResult,
@@ -25,6 +26,7 @@ import { MailRouter } from '@kodem/platform/notifications';
 import { UsageService } from '@kodem/platform/usage';
 import { agentKnowledge } from '@kodem/workspace/bkm';
 import { agentGate, type AgentGateReason } from './agent-gate';
+import { handoffEmail, newLeadEmail, unansweredEmail } from './owner-emails';
 
 /** Most agent replies in one conversation per hour; beyond it a human takes over. */
 export const AGENT_MAX_REPLIES_PER_HOUR = 20;
@@ -249,18 +251,13 @@ export class ChannelAgentService {
     const { workspaceId, conversationId, messageId } = ref;
     const d = this.deps;
     const thread = await d.threads.loadThread(workspaceId, conversationId).catch(() => null);
-    const channel = thread?.conversation.channel;
+    const threadChannel = thread?.conversation.channel;
+    const channel = threadChannel && isAgentChannel(threadChannel) ? threadChannel : undefined;
     const customerText = thread?.messages.find((m) => m.id === messageId)?.body ?? '';
     try {
       const to = await d.leads.ownerEmail(workspaceId);
       if (to) {
-        await d.notify({
-          type: 'system.notification',
-          to,
-          subject: 'לקוח לא קיבל תשובה: השליחה נכשלה',
-          workspaceId,
-          data: { channel, conversationId, message: customerText.slice(0, 300) },
-        });
+        await d.notify(unansweredEmail(to, { workspaceId, conversationId, channel, message: customerText, env: d.env }));
       }
     } catch (err) {
       console.error('[agent] unanswered-customer notification failed', err);
@@ -281,17 +278,10 @@ export class ChannelAgentService {
     try {
       const to = await this.deps.leads.ownerEmail(ref.workspaceId);
       if (!to) return;
-      await this.deps.notify({
-        type: 'system.notification',
-        to,
-        subject: 'לקוח מחכה לתשובה ממך',
-        workspaceId: ref.workspaceId,
-        data: {
-          channel,
-          conversationId: ref.conversationId,
-          message: customerText.slice(0, 300),
-        },
-      });
+      const { workspaceId, conversationId } = ref;
+      await this.deps.notify(
+        handoffEmail(to, { workspaceId, conversationId, channel, message: customerText, env: this.deps.env }),
+      );
     } catch (err) {
       console.error('[agent] handoff notification failed', err);
     }
@@ -323,19 +313,18 @@ export class ChannelAgentService {
     });
     if (lead.ownerEmail) {
       try {
-        await d.notify({
-          type: 'system.notification',
-          to: lead.ownerEmail,
-          subject: result.handoff ? `ליד חדש מחכה לך: ${lead.name}` : `ליד חדש מהסוכן: ${lead.name}`,
-          workspaceId: ref.workspaceId,
-          data: {
-            name: lead.name,
-            channel,
-            leadId: lead.leadId,
+        await d.notify(
+          newLeadEmail(lead.ownerEmail, {
+            workspaceId: ref.workspaceId,
             conversationId: ref.conversationId,
-            need: details.need ?? '',
-          },
-        });
+            channel,
+            name: lead.name,
+            need: details.need,
+            phone: details.phone,
+            waiting: result.handoff,
+            env: d.env,
+          }),
+        );
       } catch (err) {
         console.error('[agent] lead notification failed', err);
       }

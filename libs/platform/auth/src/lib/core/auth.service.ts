@@ -10,7 +10,7 @@ import {
   UserId,
 } from '@kodem/contracts';
 import { UserService } from '@kodem/platform/identity';
-import { NotificationService } from '@kodem/platform/notifications';
+import { NotificationService, appLink } from '@kodem/platform/notifications';
 import { AuditService } from '@kodem/platform/audit';
 import {
   validateSignupConsents,
@@ -294,14 +294,16 @@ export class AuthService {
     }
 
     const { raw } = await this.tokenService.issue(user.id, 'password_reset');
-    const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
+    const resetUrl = appLink('/login/reset', { token: raw });
     await this.notifications.notify({
       type: 'auth.password_reset',
       to: user.email,
-      subject: 'Reset your Kodem password',
+      subject: 'איפוס הסיסמה שלך ב־Kodem',
       userId: user.id,
-      data: {
-        resetUrl: `${appUrl}/login/reset?token=${encodeURIComponent(raw)}`,
+      data: { resetUrl },
+      content: {
+        paragraphs: ['קיבלנו בקשה לאפס את הסיסמה שלך ב־Kodem. אם הבקשה לא הגיעה ממך, אפשר להתעלם מההודעה והסיסמה לא תשתנה.'],
+        action: { label: 'בחירת סיסמה חדשה', url: resetUrl },
       },
     });
     await this.audit.record({
@@ -339,14 +341,16 @@ export class AuthService {
       user.id,
       'email_verification',
     );
-    const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
+    const verifyUrl = appLink('/auth/verify-email', { token: raw });
     await this.notifications.notify({
       type: 'auth.email_verification',
       to: user.email,
-      subject: 'Verify your Kodem email',
+      subject: 'אימות כתובת האימייל שלך ב־Kodem',
       userId: user.id,
-      data: {
-        verifyUrl: `${appUrl}/auth/verify-email?token=${encodeURIComponent(raw)}`,
+      data: { verifyUrl },
+      content: {
+        paragraphs: ['נשאר רק לאמת את כתובת האימייל שלך כדי להשלים את ההרשמה ל־Kodem.'],
+        action: { label: 'אימות האימייל', url: verifyUrl },
       },
     });
   }

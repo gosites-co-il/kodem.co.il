@@ -1,6 +1,7 @@
 import {
   CreateInviteInput,
   InvitePublicView,
+  NotificationContent,
   INVITABLE_ROLES,
   Member,
   RoleName,
@@ -21,7 +22,7 @@ import {
   RateLimitService,
 } from '@kodem/shared/utils';
 import { AuditService } from '@kodem/platform/audit';
-import { NotificationService } from '@kodem/platform/notifications';
+import { NotificationService, appLink } from '@kodem/platform/notifications';
 import { EntitlementsService } from '@kodem/platform/subscription';
 import { UsageService } from '@kodem/platform/usage';
 
@@ -53,6 +54,13 @@ function initialsFromName(value: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+function inviteContent(workspaceName: string, url: string): NotificationContent {
+  return {
+    paragraphs: [`הוזמנת להצטרף לצוות של ${workspaceName} ב־Kodem.`],
+    action: { label: 'הצטרפות לצוות', url },
+  };
 }
 
 export class MemberService {
@@ -131,18 +139,19 @@ export class MemberService {
       expiresAt,
     });
 
-    const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
+    const inviteUrl = appLink(`/invite/${encodeURIComponent(rawToken)}`);
     await this.notifications.notify({
       type: 'workspace.invite',
       to: email,
-      subject: `You're invited to ${workspace.name} on Kodem`,
+      subject: `הוזמנת להצטרף אל ${workspace.name} ב־Kodem`,
       workspaceId: input.workspaceId,
       userId: input.invitedById,
       data: {
         workspaceName: workspace.name,
         role: input.role,
-        inviteUrl: `${appUrl}/invite/${encodeURIComponent(rawToken)}`,
+        inviteUrl,
       },
+      content: inviteContent(workspace.name, inviteUrl),
     });
 
     await this.audit.record({
@@ -186,18 +195,19 @@ export class MemberService {
       expiresAt,
     });
 
-    const appUrl = process.env['APP_URL'] ?? 'http://localhost:3000';
+    const inviteUrl = appLink(`/invite/${encodeURIComponent(rawToken)}`);
     await this.notifications.notify({
       type: 'workspace.invite',
       to: invite.email,
-      subject: `You're invited to ${workspace.name} on Kodem`,
+      subject: `הוזמנת להצטרף אל ${workspace.name} ב־Kodem`,
       workspaceId: invite.workspaceId,
       userId: actorId,
       data: {
         workspaceName: workspace.name,
         role: invite.role,
-        inviteUrl: `${appUrl}/invite/${encodeURIComponent(rawToken)}`,
+        inviteUrl,
       },
+      content: inviteContent(workspace.name, inviteUrl),
     });
 
     return { invite: updated, rawToken };

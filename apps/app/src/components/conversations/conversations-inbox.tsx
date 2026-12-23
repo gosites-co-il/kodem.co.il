@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -19,6 +19,7 @@ import { CHANNEL_TYPES, CONVERSATION_REPLY_CHANNELS, isAgentChannel } from '@kod
 import type {
   ChannelType,
   ConversationDetail,
+  ConversationListResult,
   ConversationSummary,
 } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
@@ -27,6 +28,7 @@ import { ScrollArea } from '@kodem/design-system/components/ui/scroll-area';
 import { Textarea } from '@kodem/design-system/components/ui/textarea';
 import { cn } from '@kodem/design-system/lib/utils';
 import { api, isApiError } from '../../lib/api';
+import { useAutoRefresh } from '../../lib/use-auto-refresh';
 import { useCrmStages } from '../../lib/use-crm-stages';
 import { CrmEmpty, CrmError, CrmLoading, CrmStatusBadge } from '../crm/crm-ui';
 import {
@@ -41,6 +43,11 @@ const AGENT_STATUS_LABELS = {
   handoff: 'הועבר אליך',
   off: 'בטיפול שלך',
 } as const;
+
+const REFRESH_MS = 5000;
+
+/** Within this distance from the end, new messages keep the thread at the end. */
+const NEAR_END_PX = 120;
 
 function isAgentMessage(metadata: Record<string, unknown> | undefined): boolean {
   return metadata?.['author'] === 'agent';
@@ -186,17 +193,65 @@ export function ConversationsInbox() {
     return () => clearTimeout(timer);
   }, [query]);
 
+  // Every load or action started by the person moves this on, so an answer to an
+  // automatic refresh that began earlier is dropped instead of undoing it.
+  const generation = useRef(0);
+
+  const listQuery = {
+    channel: channel === 'all' ? undefined : channel,
+    unread: unreadOnly || undefined,
+    q: debouncedQuery || undefined,
+  };
+
+  function showList(res: ConversationListResult) {
+    setRows(res.conversations);
+    setCounts(Object.fromEntries(res.counts.map((item) => [item.channel, item.count])));
+    setUnreadCount(res.unreadCount);
+  }
+
+  useAutoRefresh(async () => {
+    if (loadingList || loadingThread || sending || switchingAgent) return;
+    const started = generation.current;
+    const [list, open] = await Promise.all([
+      api.listConversations(listQuery),
+      conversationId ? api.getConversation(conversationId) : null,
+    ]);
+    if (generation.current !== started) return;
+    showList(list);
+    if (!open || !conversationId) return;
+    setConversation(open.conversation);
+    if (!open.conversation.unread) return;
+    // The person is looking at it.
+    await api.markConversationRead(conversationId);
+    if (generation.current !== started) return;
+    setRows((current) => current.map((row) => (row.id === conversationId ? { ...row, unread: false } : row)));
+    setUnreadCount((count) => Math.max(0, count - 1));
+  }, REFRESH_MS);
+
+  // Open a conversation at its end, and stay there as messages arrive, unless
+  // the person scrolled up to read.
+  const threadEnd = useRef<HTMLDivElement>(null);
+  const shown = useRef<{ id: string; height: number } | null>(null);
+  const openId = conversation?.id;
+  const messageCount = conversation?.messages.length ?? 0;
+  useLayoutEffect(() => {
+    const viewport = threadEnd.current?.closest('[data-radix-scroll-area-viewport]');
+    if (!viewport || !openId) {
+      shown.current = null;
+      return;
+    }
+    const before = shown.current;
+    const wasNearEnd =
+      before?.id === openId && before.height - viewport.scrollTop - viewport.clientHeight < NEAR_END_PX;
+    if (before?.id !== openId || wasNearEnd) viewport.scrollTop = viewport.scrollHeight;
+    shown.current = { id: openId, height: viewport.scrollHeight };
+  }, [openId, messageCount, loadingThread]);
+
   async function loadList() {
+    generation.current += 1;
     setLoadingList(true);
     try {
-      const res = await api.listConversations({
-        channel: channel === 'all' ? undefined : channel,
-        unread: unreadOnly || undefined,
-        q: debouncedQuery || undefined,
-      });
-      setRows(res.conversations);
-      setCounts(Object.fromEntries(res.counts.map((item) => [item.channel, item.count])));
-      setUnreadCount(res.unreadCount);
+      showList(await api.listConversations(listQuery));
       setError(null);
     } catch (err) {
       setError(isApiError(err) ? err.message : 'שגיאה בטעינת השיחות');
@@ -207,6 +262,7 @@ export function ConversationsInbox() {
 
   useEffect(() => {
     let ignore = false;
+    generation.current += 1;
     setLoadingList(true);
     void (async () => {
       try {
@@ -216,9 +272,7 @@ export function ConversationsInbox() {
           q: debouncedQuery || undefined,
         });
         if (ignore) return;
-        setRows(res.conversations);
-        setCounts(Object.fromEntries(res.counts.map((item) => [item.channel, item.count])));
-        setUnreadCount(res.unreadCount);
+        showList(res);
         setError(null);
       } catch (err) {
         if (ignore) return;
@@ -237,6 +291,7 @@ export function ConversationsInbox() {
   }, [conversationId]);
 
   useEffect(() => {
+    generation.current += 1;
     if (!conversationId) {
       setConversation(null);
       return;
@@ -291,6 +346,7 @@ export function ConversationsInbox() {
   async function sendReply(event: FormEvent) {
     event.preventDefault();
     if (!conversation || !reply.trim()) return;
+    generation.current += 1;
     setSending(true);
     try {
       const res = await api.replyConversation(conversation.id, reply.trim());
@@ -306,6 +362,7 @@ export function ConversationsInbox() {
 
   async function setAgent(status: 'active' | 'off') {
     if (!conversation) return;
+    generation.current += 1;
     setSwitchingAgent(true);
     try {
       const res = await api.setConversationAgent(conversation.id, status);
@@ -560,6 +617,7 @@ export function ConversationsInbox() {
                   </div>
                 );
               })}
+              <div ref={threadEnd} />
             </div>
           </ScrollArea>
           {canReply(conversation.channel) ? (

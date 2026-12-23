@@ -128,7 +128,8 @@ describe('ChannelAgentService.processInbound', () => {
     expect(t.alerts[0]).toMatchObject({
       to: 'owner@example.test',
       subject: 'לקוח לא קיבל תשובה: השליחה נכשלה',
-      data: { conversationId: 'cnv_1', channel: 'whatsapp', message: 'מתי אתם פתוחים?' },
+      data: { conversationId: 'cnv_1', channel: 'whatsapp' },
+      content: { quote: 'מתי אתם פתוחים?' },
     });
     expect(t.events).toEqual([
       expect.objectContaining({

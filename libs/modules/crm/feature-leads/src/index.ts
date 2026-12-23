@@ -22,7 +22,7 @@ import {
   PrismaEventStore,
   UserRepository,
 } from '@kodem/database';
-import { MailRouter } from '@kodem/platform/notifications';
+import { MailRouter, appLink } from '@kodem/platform/notifications';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 
 export type { Lead, CrmLead } from '@kodem/contracts';
@@ -291,6 +291,13 @@ export class LeadService {
             workspaceId,
             userId: assigneeId,
             data: { leadId: id, name: lead.name, phone: lead.phone ?? '', assignedBy: actor?.name ?? '' },
+            content: {
+              paragraphs: [
+                `הליד ${lead.name} שויך אליך${actor?.name ? ` על ידי ${actor.name}` : ''}.`,
+                ...(lead.phone ? [`טלפון: ${lead.phone}`] : []),
+              ],
+              action: { label: 'מעבר לליד', url: appLink(`/crm/leads/${id}`, { workspaceId }) },
+            },
           });
         }
       } catch (err) {

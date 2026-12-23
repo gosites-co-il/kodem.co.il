@@ -6,7 +6,7 @@ import {
   type WorkspaceId,
 } from '@kodem/contracts';
 import { UsageEventRepository as DbUsageEventRepository } from '@kodem/database';
-import { MailRouter } from '@kodem/platform/notifications';
+import { MailRouter, appLink } from '@kodem/platform/notifications';
 import {
   EntitlementsService,
   SubscriptionService,
@@ -53,14 +53,14 @@ export function emailLimitNotifier(
       to,
       subject: metric === 'ai_requests' ? 'הסוכן עבר למענה בסיסי עד סוף החודש' : `הגעתם למגבלת ${label}`,
       workspaceId,
-      data: {
-        metric,
-        limit,
-        renews,
-        message:
+      data: { metric, limit, renews },
+      content: {
+        paragraphs: [
           metric === 'ai_requests'
             ? `ניצלתם את ${limit} ${label} של החודש. עד ${renews} הסוכן עונה רק מתוך הידע השמור (בלי AI) ומעביר אליכם שאלות אחרות. אפשר לשדרג את התוכנית כדי להמשיך מיד.`
             : `ניצלתם את ${limit} ${label} בתוכנית. אפשר לשדרג את התוכנית כדי להוסיף.`,
+        ],
+        action: { label: 'להגדרות התוכנית', url: appLink('/workspace/settings', { workspaceId }) },
       },
     });
   };
