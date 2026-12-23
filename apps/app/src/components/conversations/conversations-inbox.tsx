@@ -430,7 +430,7 @@ export function ConversationsInbox() {
           ))}
         </div>
       </div>
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea dir="rtl" className="min-h-0 flex-1">
         {loadingList ? (
           <div className="p-3">
             <CrmLoading label="טוען שיחות..." />
@@ -585,7 +585,7 @@ export function ConversationsInbox() {
               </Button>
             </div>
           </header>
-          <ScrollArea className="min-h-0 flex-1 bg-background">
+          <ScrollArea dir="rtl" className="min-h-0 flex-1 bg-background">
             <div className="space-y-3 p-4">
               {conversation.messages.map((message) => {
                 const outbound = message.direction === 'outbound';
@@ -603,7 +603,7 @@ export function ConversationsInbox() {
                           : 'border bg-card text-foreground',
                       )}
                     >
-                      <p className="whitespace-pre-wrap">{message.body || '—'}</p>
+                      <p dir="auto" className="whitespace-pre-wrap">{message.body || '—'}</p>
                       <p
                         className={cn(
                           'mt-2 text-xs tabular-nums',
@@ -660,7 +660,7 @@ export function ConversationsInbox() {
         </Button>
         <h2 className="text-sm font-semibold">לקוח</h2>
       </header>
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea dir="rtl" className="min-h-0 flex-1">
         <div className="p-4">
           {conversation ? (
             <CustomerRail conversation={conversation} />
