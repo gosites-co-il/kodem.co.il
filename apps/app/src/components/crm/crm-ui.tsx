@@ -80,9 +80,9 @@ export function CrmStatusBadge({
         tone === 'primary' &&
           'border-primary/20 bg-primary/10 text-primary',
         tone === 'secondary' &&
-          'border-secondary/20 bg-secondary/10 text-secondary',
+          'border-accent-foreground/20 bg-accent text-accent-foreground',
         tone === 'success' &&
-          'border-secondary/30 bg-secondary/10 text-secondary',
+          'border-accent-foreground/30 bg-accent text-accent-foreground',
       )}
     >
       {children}

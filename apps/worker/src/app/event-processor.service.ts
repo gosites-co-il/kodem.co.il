@@ -142,6 +142,9 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
       return;
     }
     await this.eventStore.markCompleted(event.id);
+    if (outcome.status === 'skipped') {
+      this.logger.log(`Agent did not answer in ${conversationId}: ${outcome.reason}`);
+    }
     if (outcome.status === 'replied') {
       this.logger.log(
         `Agent replied in ${conversationId} (handoff=${outcome.handoff}, grounded=${outcome.grounded})`,

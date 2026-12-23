@@ -55,7 +55,7 @@ const START_COMMAND = /^\/start(?:\s|$)/i;
 
 /** The whole message is a greeting; a question after it is answered as a question. */
 const GREETING_PATTERN =
-  /^(?:(?:היי+|הי|שלום|אהלן|בוקר טוב|צהריים טובים|ערב טוב|מה נשמע|מה שלומ(?:ך|כם)|מה קורה|לכם|לך|hello|hi|hey)(?!\p{L})[^\p{L}\p{N}]*)+$/iu;
+  /^(?:(?:היי+|הי|שלום|אהלן|בוקר\s+טוב|צהריים\s+טובים|ערב\s+טוב|מה\s+נשמע|מה\s+שלומ(?:ך|כם)|מה\s+קורה|לכם|לך|hello|hi|hey)(?!\p{L})[^\p{L}\p{N}]*)+$/iu;
 
 const HANDOFF_PATTERN = /נציג|בן אדם|אדם אמיתי|לדבר עם מישהו|תתקשרו|שיחזרו|human|agent/i;
 

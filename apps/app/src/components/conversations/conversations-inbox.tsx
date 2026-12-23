@@ -116,7 +116,7 @@ function FilterChip({
       className={cn(
         'shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
         pressed
-          ? 'bg-secondary/15 text-secondary'
+          ? 'bg-accent text-accent-foreground'
           : 'text-muted-foreground hover:bg-muted hover:text-foreground',
       )}
     >

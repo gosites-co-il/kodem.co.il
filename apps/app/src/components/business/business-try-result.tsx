@@ -116,7 +116,7 @@ export function BusinessTryResultView({ result }: { result: BusinessTryResult })
                           href={item.href}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-secondary underline-offset-4 hover:underline"
+                          className="text-accent-foreground underline-offset-4 hover:underline"
                         >
                           {item.value}
                         </a>
@@ -164,7 +164,7 @@ export function BusinessTryResultView({ result }: { result: BusinessTryResult })
                     href={asset.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="block truncate text-sm text-secondary underline-offset-4 hover:underline"
+                    className="block truncate text-sm text-accent-foreground underline-offset-4 hover:underline"
                   >
                     {asset.url}
                   </a>

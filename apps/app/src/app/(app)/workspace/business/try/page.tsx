@@ -61,7 +61,7 @@ export default function BusinessTryPage() {
     <main className="mx-auto w-full max-w-5xl space-y-8 p-4 sm:p-6">
       <header className="space-y-3">
         <p className="text-sm">
-          <Link href={ROUTES.workspaceBusiness} className="text-secondary underline-offset-4 hover:underline">
+          <Link href={ROUTES.workspaceBusiness} className="text-accent-foreground underline-offset-4 hover:underline">
             פרופיל עסקי
           </Link>
         </p>

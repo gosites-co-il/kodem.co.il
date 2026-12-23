@@ -62,7 +62,7 @@ export function BusinessSections({ record }: { record: BusinessRecordView }) {
                       href={item.href}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-secondary underline-offset-4 hover:underline"
+                      className="text-accent-foreground underline-offset-4 hover:underline"
                     >
                       {item.value}
                     </a>

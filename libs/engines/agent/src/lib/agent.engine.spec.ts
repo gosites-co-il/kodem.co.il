@@ -52,7 +52,7 @@ describe('opening a conversation', () => {
     }
   });
 
-  it.each(['שלום', 'היי', 'היי!', 'שלום לכם', 'בוקר טוב 🙂', 'היי, מה נשמע?', 'hello'])('answers a greeting: %s', (text) => {
+  it.each(['שלום', 'בוקר  טוב', 'היי', 'היי!', 'שלום לכם', 'בוקר טוב 🙂', 'היי, מה נשמע?', 'hello'])('answers a greeting: %s', (text) => {
     expect(fallbackReply(input(text))).toMatchObject({ handoff: false, grounded: true });
   });
 
