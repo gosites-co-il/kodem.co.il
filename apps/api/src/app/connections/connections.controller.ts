@@ -16,6 +16,7 @@ import type {
   PlatformContext,
   WhatsAppEmbeddedSignupCompleteInput,
 } from '@kodem/contracts';
+import { ChannelService } from '@kodem/platform/channels';
 import { ConnectionService } from '@kodem/platform/connections';
 import { BusinessProfileSyncService } from '@kodem/platform/workspace';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -40,6 +41,7 @@ function isActionResult(
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class ConnectionsController {
   private readonly connections = new ConnectionService();
+  private readonly channels = new ChannelService();
 
   @Get()
   @RequirePermissions('workspace.settings.read')
@@ -60,10 +62,10 @@ export class ConnectionsController {
     @CurrentContext() context: PlatformContext,
     @Body() body: WhatsAppEmbeddedSignupCompleteInput,
   ) {
-    return this.connections.completeWhatsAppEmbeddedSignup(
+    return this.channels.connectWhatsApp(
       context.workspace.id,
-      context.user.id,
       body ?? { code: '' },
+      context.user.id,
     );
   }
 
@@ -247,11 +249,11 @@ export class ConnectionsController {
     @Param('id') id: string,
     @Body() body: BindConnectionResourceInput,
   ) {
-    const result = await this.connections.bindResource(
+    const result = await this.channels.bindConnectionResource(
       context.workspace.id,
       id,
-      context.user.id,
       body ?? {},
+      context.user.id,
     );
     if (
       isActionResult(result) &&

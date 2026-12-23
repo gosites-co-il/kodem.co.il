@@ -3,6 +3,19 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/platform/channels/src",
   "projectType": "library",
-  "tags": ["scope:platform", "type:feature"],
-  "targets": {}
+  "tags": [
+    "scope:platform",
+    "type:feature"
+  ],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": [
+        "{workspaceRoot}/coverage/libs/platform/channels"
+      ],
+      "options": {
+        "jestConfig": "libs/platform/channels/jest.config.cts"
+      }
+    }
+  }
 }

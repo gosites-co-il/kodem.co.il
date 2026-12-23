@@ -35,10 +35,10 @@ NEXT_PUBLIC_META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID=
 1. Meta App with WhatsApp product; create a **Facebook Login for Business** Embedded Signup (v4) configuration and copy the **Configuration ID**.
 2. Allowed domains + Valid OAuth Redirect URIs for `{APP_URL}`; enable JavaScript SDK login.
 3. From חיבורים → WhatsApp → pre-wizard (phone + Business app vs new number) → **חבר מספר וואטסאפ** opens Meta Embedded Signup.
-4. On success the API exchanges the code, stores the BISU token, subscribes the WABA, and auto-binds `phoneNumberId` when Meta returns it.
+4. On success the API exchanges the code, stores the BISU token, subscribes the WABA, auto-binds `phoneNumberId` when Meta returns it, and opens the WhatsApp channel for that number. If Meta refuses the subscription the number is kept and the owner is asked to try again.
 5. If phones already exist on the connection, use list/bind in the sheet (or **חבר מספר חדש דרך Meta**).
 6. Webhook URL: `{APP_URL}/api/channels/meta/webhook` (public HTTPS).
-7. Configure [WhatsApp channel](../channels/whatsapp.md) for send / list.
+7. The [WhatsApp channel](../channels/whatsapp.md) is configured by step 4, or when a number is bound. A channel already working through another connection is left as is. The agent stays off until the owner tries it and turns it on.
 
 ## Metadata
 

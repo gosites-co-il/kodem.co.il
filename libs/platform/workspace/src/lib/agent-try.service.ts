@@ -7,7 +7,7 @@ import {
   type LLMProvider,
   type WorkspaceId,
 } from '@kodem/contracts';
-import { BusinessProfileRepository, BusinessReportRepository } from '@kodem/database';
+import { AgentSettingsRepository, BusinessProfileRepository, BusinessReportRepository } from '@kodem/database';
 import { AgentEngine } from '@kodem/engines/agent';
 import { defaultLLMProvider, withUsageMeter } from '@kodem/platform/ai';
 import { UsageService } from '@kodem/platform/usage';
@@ -52,7 +52,8 @@ export function sanitizeHistory(raw: unknown): AgentMessage[] {
 
 /**
  * "Try your agent": the owner chats as a customer with the agent, which
- * answers from the saved profile and knowledge. Nothing is persisted.
+ * answers from the saved profile and knowledge. The chat is not saved, only the
+ * fact that the owner tried: it is required before turning the agent on.
  */
 export class AgentTryService {
   // Shared across instances: one process-wide budget per workspace.
@@ -63,6 +64,7 @@ export class AgentTryService {
     private readonly usage: Pick<UsageService, 'assertAndTrack'> = new UsageService(),
     private readonly profiles: Pick<BusinessProfileRepository, 'findByWorkspace'> = new BusinessProfileRepository(),
     private readonly reports: Pick<BusinessReportRepository, 'findByWorkspace'> = new BusinessReportRepository(),
+    private readonly settings: Pick<AgentSettingsRepository, 'markTried'> = new AgentSettingsRepository(),
   ) {}
 
   async reply(
@@ -91,7 +93,7 @@ export class AgentTryService {
       });
     });
 
-    return new AgentEngine(llm).reply({
+    const result = await new AgentEngine(llm).reply({
       business: {
         name: profile.name,
         industry: profile.industry,
@@ -107,5 +109,7 @@ export class AgentTryService {
       history: sanitizeHistory(body.history),
       message,
     });
+    await this.settings.markTried(workspaceId);
+    return result;
   }
 }

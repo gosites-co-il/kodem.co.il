@@ -14,7 +14,7 @@
 ## Configure
 
 1. Connect + bind phone under חיבורים.
-2. ערוצים → WhatsApp → **הגדר עם …**.
+2. The channel opens by itself with the connected number. To use another number: ערוצים → WhatsApp → **הגדר עם …**.
 3. **שלח** / **טען תיבה** (inbound from webhook buffer).
 
 ## APIs

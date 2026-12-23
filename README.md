@@ -49,6 +49,9 @@ CI=true npx nx dev marketing
 |-------|-----|
 | Vision (what Kodem is) | [`docs/00-foundation/vision.md`](docs/00-foundation/vision.md) |
 | Capabilities (what exists today) | [`docs/01-product/capabilities.md`](docs/01-product/capabilities.md) |
+| Product flow (have / missing per step) | [`docs/01-product/product-flow.md`](docs/01-product/product-flow.md) |
+| Backlog | [`docs/01-product/backlog.md`](docs/01-product/backlog.md) |
+| How the Agent knows the business | [`docs/02-architecture/agent-knowledge.md`](docs/02-architecture/agent-knowledge.md) |
 | Connections & Channels (overview) | [`docs/01-product/connections-and-channels.md`](docs/01-product/connections-and-channels.md) |
 | Per-connection docs | [`docs/01-product/connections/`](docs/01-product/connections/) |
 | Per-channel docs | [`docs/01-product/channels/`](docs/01-product/channels/) |

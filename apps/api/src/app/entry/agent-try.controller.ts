@@ -24,7 +24,7 @@ import { CurrentContext } from '../auth/decorators/current-context.decorator';
 export class AgentTryController {
   private readonly agent = new AgentTryService();
 
-  /** The owner chats with their agent as a customer would. Nothing is saved. */
+  /** The owner chats with their agent as a customer would. Only the fact that they tried is saved. */
   @Post('try')
   @HttpCode(HttpStatus.OK)
   async tryAgent(

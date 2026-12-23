@@ -30,6 +30,8 @@ export type EventType =
   | 'message.received'
   | 'message.sent'
   | 'message.failed'
+  | 'agent.enabled'
+  | 'agent.disabled'
   | 'conversation.created'
   | 'conversation.updated'
   | 'business_profile.sync.started'

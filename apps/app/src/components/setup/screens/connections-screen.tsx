@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
-import type { ConnectionCatalogItem, IntegrationId } from '@kodem/contracts';
+import type { ChannelCatalogItem, ConnectionCatalogItem, IntegrationId } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { api, isApiError } from '../../../lib/api';
 import { can } from '../../../lib/auth/permissions';
@@ -14,25 +14,34 @@ import { WhatsAppSignupWizard } from '../../integrations/whatsapp-signup-wizard'
 import { SetupHeadline, SetupNavButtons, SetupShell } from '../setup-shell';
 import type { SetupScreenProps } from '../setup-journey';
 
-/** Channels the agent answers on first, then the official business source. */
+/**
+ * Channels the agent answers on first, then the official business source.
+ * Instagram and Messenger need a page choice that does not exist here yet.
+ */
 const SETUP_INTEGRATIONS: { id: IntegrationId; name: string; why: string }[] = [
-  { id: 'whatsapp', name: 'WhatsApp', why: 'הסוכן יענה ללקוחות שכותבים לכם ויפתח לידים.' },
-  { id: 'instagram', name: 'Instagram', why: 'מענה אוטומטי להודעות ישירות.' },
-  { id: 'facebook', name: 'Facebook', why: 'מענה אוטומטי להודעות בעמוד העסקי.' },
+  { id: 'whatsapp', name: 'WhatsApp', why: 'כאן הסוכן יענה ללקוחות ויפתח לידים.' },
   { id: 'telegram', name: 'Telegram', why: 'בוט של העסק שעונה ללקוחות ופותח לידים.' },
   { id: 'google_business', name: 'Google Business', why: 'שעות ופרטים מעודכנים מהמקור הרשמי.' },
 ];
 
-function isConnected(item: ConnectionCatalogItem | undefined): boolean {
-  if (!item) return false;
+function linkedConnection(item: ConnectionCatalogItem | undefined) {
+  if (!item) return undefined;
   const list = item.connections?.length ? item.connections : item.connection ? [item.connection] : [];
-  return list.some((c) => c.status === 'connected' || c.status === 'inactive');
+  return list.find((c) => c.status === 'connected' || c.status === 'inactive');
+}
+
+/** WhatsApp and Telegram are connected only when the agent can send through their channel. */
+function channelWorks(channels: ChannelCatalogItem[], id: IntegrationId): boolean {
+  if (id !== 'whatsapp' && id !== 'telegram') return true;
+  const channel = channels.find((c) => c.type === id)?.channel;
+  return channel?.status === 'connected' && channel.bindings.length > 0;
 }
 
 export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: SetupScreenProps) {
   const { role } = useAuth();
   const canManage = can(role, 'connections:manage');
   const [catalog, setCatalog] = useState<ConnectionCatalogItem[] | null>(null);
+  const [channels, setChannels] = useState<ChannelCatalogItem[]>([]);
   const [busy, setBusy] = useState<IntegrationId | null>(null);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
@@ -40,7 +49,12 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
 
   const load = useCallback(async () => {
     try {
-      setCatalog((await api.listConnectionsCatalog()).catalog);
+      const [connections, channelList] = await Promise.all([
+        api.listConnectionsCatalog(),
+        api.listChannelsCatalog(),
+      ]);
+      setChannels(channelList.catalog);
+      setCatalog(connections.catalog);
     } catch {
       setCatalog([]);
     }
@@ -57,9 +71,10 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
     }
   }, [load]);
 
-  const connectedIds = SETUP_INTEGRATIONS.filter((i) =>
-    isConnected(catalog?.find((c) => c.integrationId === i.id)),
-  ).map((i) => i.id);
+  const linked = (id: IntegrationId) => linkedConnection(catalog?.find((c) => c.integrationId === id));
+  const connectedIds = SETUP_INTEGRATIONS.filter((i) => linked(i.id) && channelWorks(channels, i.id)).map(
+    (i) => i.id,
+  );
 
   async function connect(id: IntegrationId) {
     if (id === 'whatsapp') {
@@ -101,7 +116,7 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
     <SetupShell centered={false}>
       <SetupHeadline
         title="מחברים את הסוכן ללקוחות"
-        subtitle="חברו את הערוצים שבהם לקוחות כותבים לכם. אפשר גם לדלג ולחבר אחר כך."
+        subtitle="חברו את הערוצים שבהם לקוחות כותבים לכם. הסוכן לא יענה עד שתנסו אותו ותפעילו אותו בשלב הבא."
         compact
       />
 
@@ -118,6 +133,7 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
         <div className="space-y-3 rounded-xl border p-4">
           <WhatsAppSignupWizard
             canManage={canManage}
+            connectionId={linked('whatsapp')?.id}
             onComplete={async () => {
               await load();
               setWhatsappOpen(false);
@@ -159,7 +175,7 @@ export function ConnectionsScreen({ advance, isSubmitting, error, goBack }: Setu
                     disabled={!canManage || busy !== null || isSubmitting}
                     onClick={() => void connect(integration.id)}
                   >
-                    {busy === integration.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : 'חיבור'}
+                    {busy === integration.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : linked(integration.id) ? 'השלמת החיבור' : 'חיבור'}
                   </Button>
                 )}
               </li>

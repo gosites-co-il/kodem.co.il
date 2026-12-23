@@ -77,6 +77,8 @@ export type ConversationAgentStatus = 'active' | 'handoff' | 'off';
 
 export interface AgentSettings {
   enabled: boolean;
+  /** The owner has seen the agent answer. Required before turning it on. */
+  tried?: boolean;
   channelModes: Partial<Record<AgentChannel, AgentChannelMode>>;
   /** Empty means DEFAULT_HANDOFF_MESSAGE. */
   handoffMessage: string;
@@ -88,7 +90,7 @@ export const DEFAULT_HANDOFF_MESSAGE =
 
 /** Settings for a workspace with no stored row: the agent is off. */
 export function defaultAgentSettings(): AgentSettings {
-  return { enabled: false, channelModes: {}, handoffMessage: '' };
+  return { enabled: false, tried: false, channelModes: {}, handoffMessage: '' };
 }
 
 export function isAgentChannel(value: string): value is AgentChannel {

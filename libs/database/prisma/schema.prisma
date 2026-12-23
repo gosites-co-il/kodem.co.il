@@ -530,11 +530,13 @@ model CrmBoardItem {
 }
 
 /// The AI agent that answers customers in the workspace's channels.
-/// No row means the agent is off: existing workspaces opt in, new channel
-/// connections create the row enabled.
+/// No row means the agent is off. Only the owner turns it on, after trying it;
+/// connecting a channel does not.
 model AgentSettings {
   workspaceId    String   @id
   enabled        Boolean  @default(false)
+  /// When the owner first got a reply in "try your agent"; required to turn it on.
+  triedAt        DateTime?
   /// JSON map of channel type -> "auto" | "off".
   channelModes   String   @default("{}")
   /// Sent when the agent has no grounded answer; empty means the default text.

@@ -1,7 +1,7 @@
 import { effectiveAgentStatus, HANDOFF_EXPIRY_MS, type AgentSettings } from '@kodem/contracts';
-import { InvalidAgentSettingsError, parseAgentSettingsInput } from './agent-settings-input';
+import { AgentNotTriedError, InvalidAgentSettingsError, parseAgentSettingsInput } from './agent-settings-input';
 
-const current: AgentSettings = { enabled: true, channelModes: { instagram: 'off' }, handoffMessage: '' };
+const current: AgentSettings = { enabled: true, tried: true, channelModes: { instagram: 'off' }, handoffMessage: '' };
 
 describe('parseAgentSettingsInput', () => {
   it('keeps fields that were not sent', () => {
@@ -18,6 +18,27 @@ describe('parseAgentSettingsInput', () => {
     expect(() => parseAgentSettingsInput({ handoffMessage: 'א'.repeat(501) }, current)).toThrow(InvalidAgentSettingsError);
     expect(() => parseAgentSettingsInput({ enabled: 'yes' }, current)).toThrow(InvalidAgentSettingsError);
     expect(() => parseAgentSettingsInput(null, current)).toThrow(InvalidAgentSettingsError);
+  });
+});
+
+describe('turning the agent on', () => {
+  const off: AgentSettings = { enabled: false, tried: false, channelModes: {}, handoffMessage: '' };
+
+  it('is refused until the owner tried the agent', () => {
+    expect(() => parseAgentSettingsInput({ enabled: true }, off)).toThrow(AgentNotTriedError);
+  });
+
+  it('works once the owner tried the agent', () => {
+    expect(parseAgentSettingsInput({ enabled: true }, { ...off, tried: true }).enabled).toBe(true);
+  });
+
+  it('never blocks other settings or turning the agent off', () => {
+    expect(parseAgentSettingsInput({ handoffMessage: 'נחזור' }, off).handoffMessage).toBe('נחזור');
+    expect(parseAgentSettingsInput({ enabled: false }, off).enabled).toBe(false);
+  });
+
+  it('ignores a "tried" flag sent by the client', () => {
+    expect(() => parseAgentSettingsInput({ enabled: true, tried: true }, off)).toThrow(AgentNotTriedError);
   });
 });
 

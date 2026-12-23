@@ -31,7 +31,6 @@ import {
   CrmContactRepository,
   PrismaEventStore,
   WorkspaceConnectionRepository,
-  AgentSettingsRepository,
 } from '@kodem/database';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { randomBytes } from 'node:crypto';
@@ -194,9 +193,6 @@ function resolveImportColumns(
   return out;
 }
 
-/** Integrations whose messages the AI agent answers. */
-const AGENT_INTEGRATIONS = new Set<string>(['whatsapp', 'instagram', 'facebook', 'telegram']);
-
 /** Where Telegram posts a bot's updates. The app proxies /api to the API. */
 export function telegramWebhookUrl(connectionId: string): string {
   const base = (process.env['APP_URL'] ?? 'http://localhost:3000').replace(/\/+$/, '');
@@ -217,7 +213,6 @@ export class ConnectionService {
   private readonly store = new ConnectionCredentialsStore();
   private readonly eventBus = new KodemEventBus(new PrismaEventStore());
   private readonly audit = new AuditService();
-  private readonly agentSettings = new AgentSettingsRepository();
 
   async listCatalog(
     workspaceId: WorkspaceId,
@@ -483,14 +478,6 @@ export class ConnectionService {
       let wabaId = input.wabaId?.trim() || undefined;
       let displayPhoneNumber = input.displayPhoneNumber?.trim() || undefined;
 
-      if (wabaId) {
-        try {
-          await subscribeWhatsAppWaba(exchanged.accessToken, wabaId);
-        } catch {
-          /* subscribe may fail if already subscribed — continue */
-        }
-      }
-
       if (!phoneNumberId || !wabaId) {
         try {
           const phones = wabaId
@@ -546,6 +533,11 @@ export class ConnectionService {
         return persist;
       }
 
+      // Without this Meta never delivers the customers' messages to Kodem.
+      const receiving = wabaId
+        ? await this.receiveWhatsAppMessages(exchanged.accessToken, wabaId)
+        : false;
+
       if (phoneNumberId) {
         const meta: WhatsAppConnectionMetadata = {
           phoneNumberId,
@@ -558,6 +550,14 @@ export class ConnectionService {
           persist.connection.id,
           meta as unknown as Record<string, unknown>,
         );
+        if (!receiving) {
+          return {
+            success: false,
+            code: 'error',
+            message: 'המספר נשמר, אבל Meta לא אישרה קבלת הודעות. נסו לחבר שוב בעוד רגע',
+            connection: connection ?? persist.connection,
+          };
+        }
         return {
           success: true,
           code: 'ok',
@@ -592,6 +592,17 @@ export class ConnectionService {
             ? err.message
             : 'השלמת WhatsApp Embedded Signup נכשלה',
       };
+    }
+  }
+
+  /** Ask Meta to deliver this account's messages; false when it refused. */
+  private async receiveWhatsAppMessages(accessToken: string, wabaId: string): Promise<boolean> {
+    try {
+      await subscribeWhatsAppWaba(accessToken, wabaId);
+      return true;
+    } catch (err) {
+      console.error('[connections] WhatsApp webhook subscription failed', err);
+      return false;
     }
   }
 
@@ -744,19 +755,6 @@ export class ConnectionService {
         provider: input.provider,
       },
     });
-
-    // First messaging channel for a workspace that never configured the
-    // agent: turn it on. Workspaces that switched it off are left alone.
-    if (
-      input.auditAction === 'connection.connected' &&
-      AGENT_INTEGRATIONS.has(input.integrationId)
-    ) {
-      try {
-        await this.agentSettings.enableIfNew(input.workspaceId);
-      } catch (err) {
-        console.error('[connections] enabling the agent failed', err);
-      }
-    }
 
     return { success: true, code: 'ok', connection };
   }
@@ -1143,6 +1141,14 @@ export class ConnectionService {
         action: 'connection.reconnected',
         metadata: { integrationId: 'whatsapp', phoneNumberId },
       });
+      if (!phone.wabaId || !(await this.receiveWhatsAppMessages(userToken, phone.wabaId))) {
+        return {
+          success: false,
+          code: 'error',
+          message: 'המספר נשמר, אבל Meta לא אישרה קבלת הודעות. נסו שוב בעוד רגע',
+          connection: connection ?? existing,
+        };
+      }
       return {
         success: true,
         code: 'ok',

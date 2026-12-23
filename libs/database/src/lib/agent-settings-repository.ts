@@ -19,6 +19,7 @@ export class AgentSettingsRepository {
     if (!row) return defaultAgentSettings();
     return {
       enabled: row.enabled,
+      tried: row.triedAt !== null,
       channelModes: parseChannelModes(row.channelModes),
       handoffMessage: row.handoffMessage,
     };
@@ -38,15 +39,16 @@ export class AgentSettingsRepository {
     return this.find(workspaceId);
   }
 
-  /**
-   * Turn the agent on for a workspace that never had settings (a channel was
-   * just connected). Existing settings, including "off", are left alone.
-   */
-  async enableIfNew(workspaceId: WorkspaceId): Promise<void> {
+  /** The owner got a reply in "try your agent". Keeps the first time; never turns the agent on. */
+  async markTried(workspaceId: WorkspaceId): Promise<void> {
     await this.db.agentSettings.upsert({
       where: { workspaceId },
-      create: { workspaceId, enabled: true },
+      create: { workspaceId },
       update: {},
+    });
+    await this.db.agentSettings.updateMany({
+      where: { workspaceId, triedAt: null },
+      data: { triedAt: new Date() },
     });
   }
 }

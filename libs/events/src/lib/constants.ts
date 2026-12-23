@@ -32,6 +32,8 @@ export const EVENT_TYPES = {
   MESSAGE_RECEIVED: 'message.received',
   MESSAGE_SENT: 'message.sent',
   MESSAGE_FAILED: 'message.failed',
+  AGENT_ENABLED: 'agent.enabled',
+  AGENT_DISABLED: 'agent.disabled',
   CONVERSATION_CREATED: 'conversation.created',
   CONVERSATION_UPDATED: 'conversation.updated',
   BUSINESS_PROFILE_SYNC_STARTED: 'business_profile.sync.started',

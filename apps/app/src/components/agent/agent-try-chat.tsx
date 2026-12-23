@@ -28,7 +28,17 @@ type Turn = AgentMessage & { result?: AgentTurnResult };
  * "Try your agent": the owner writes as a customer and sees how the agent
  * answers from what Kodem knows, and what it is missing.
  */
-export function AgentTryChat({ businessName }: { businessName?: string }) {
+export function AgentTryChat({
+  businessName,
+  onReplied,
+  linkToKnowledge = true,
+}: {
+  businessName?: string;
+  /** The agent answered at least once. */
+  onReplied?: () => void;
+  /** Off during onboarding, where the link would leave the flow. */
+  linkToKnowledge?: boolean;
+}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -50,6 +60,7 @@ export function AgentTryChat({ businessName }: { businessName?: string }) {
     try {
       const result = await api.tryAgent(message, history);
       setTurns((prev) => [...prev, { role: 'agent', text: result.reply, result }]);
+      onReplied?.();
     } catch (err) {
       setError(isApiError(err) ? err.message : 'הסוכן לא זמין כרגע. נסו שוב.');
       setTurns((prev) => prev.slice(0, -1));
@@ -112,9 +123,11 @@ export function AgentTryChat({ businessName }: { businessName?: string }) {
                       {missing.length
                         ? `לא ידעתי לענות על ${missing.map((t) => TOPIC_LABEL[t]).join(', ')}. `
                         : 'לא ידעתי לענות על זה. '}
-                      <Link href={ROUTES.workspaceBusiness} className="font-medium underline">
-                        הוסיפו את המידע
-                      </Link>
+                      {linkToKnowledge ? (
+                        <Link href={ROUTES.workspaceBusiness} className="font-medium underline">
+                          הוסיפו את המידע
+                        </Link>
+                      ) : null}
                     </p>
                   ) : null}
                   {turn.result?.handoff && turn.result.answered ? (

@@ -10,11 +10,13 @@ import {
   SetupShell,
 } from '../setup-shell';
 import type { SetupScreenProps } from '../setup-journey';
+import { AgentActivation } from '../../agent/agent-activation';
 
 const CHANNEL_LABELS: Record<string, string> = {
   whatsapp: 'WhatsApp',
   instagram: 'Instagram',
   facebook: 'Facebook',
+  telegram: 'Telegram',
   google_business: 'Google Business',
 };
 
@@ -121,11 +123,16 @@ export function ReadyScreen({
   return (
     <SetupShell>
       <SetupHeadline
-        title="מתחילים לעבוד"
-        subtitle="זה המצב של העסק שלכם בקודם. בדשבורד תוכלו לנסות את הסוכן."
+        title="הסוכן הראשון שלכם"
+        subtitle="כתבו לו כמו לקוח. הוא יתחיל לענות ללקוחות רק אחרי שתפעילו אותו."
       />
 
-      <div className="mb-8 space-y-6">
+      <div className="mb-8 space-y-6 text-start">
+        <AgentActivation
+          businessName={state.setup.confirmedProfile?.businessName}
+          hasChannel={messaging.length > 0}
+          inSetup
+        />
         <ul className="space-y-2">
           {items.map((item) => (
             <li key={item.label} className="flex items-start gap-3 text-sm">

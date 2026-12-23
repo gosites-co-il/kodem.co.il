@@ -98,13 +98,15 @@ export default function SettingsAgentPage() {
                 <CardDescription>
                   {settings.enabled
                     ? 'הסוכן עונה ללקוחות בערוצים שמסומנים למטה.'
-                    : 'הסוכן כבוי. הודעות נכנסות מחכות לתשובה שלכם.'}
+                    : settings.tried
+                      ? 'הסוכן כבוי. הודעות נכנסות מחכות לתשובה שלכם.'
+                      : 'לפני שמפעילים, נסו את הסוכן בדשבורד ושלחו לו הודעה אחת לפחות.'}
                 </CardDescription>
               </div>
               <Switch
                 aria-label="הפעלת הסוכן"
                 checked={settings.enabled}
-                disabled={saving}
+                disabled={saving || (!settings.enabled && !settings.tried)}
                 onCheckedChange={(enabled) => void persist({ enabled })}
               />
             </CardHeader>

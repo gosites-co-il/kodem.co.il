@@ -4,7 +4,7 @@
 
 The one place that says what Kodem can do now. Do not describe a capability as available anywhere else unless it is **Available** here. Update this file in the same change that ships or drops a capability.
 
-Concept: [`vision.md`](../00-foundation/vision.md).
+Concept: [`vision.md`](../00-foundation/vision.md). Gaps per step of the flow: [`product-flow.md`](product-flow.md). What to build next: [`backlog.md`](backlog.md).
 
 | Status | Meaning |
 |--------|---------|
@@ -20,12 +20,12 @@ Concept: [`vision.md`](../00-foundation/vision.md).
 
 | Capability | Notes |
 |------------|-------|
-| Business discovery | By business name or link; the owner confirms and edits |
-| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed |
-| Agent controls | On/off per Workspace, Channel and conversation; custom handoff message |
+| Business discovery | By business name or link; the owner confirms and edits during onboarding. There is no editing afterwards |
+| AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed. Except for Telegram, the Channel must be configured separately after connecting, or replies fail |
+| Agent controls | Off until the owner tries the agent and turns it on; then on/off per Workspace, Channel and conversation; custom handoff message |
 | Try your Agent | Chat with the Agent before connecting a Channel |
 | Conversations inbox | All channels, plus a public lead form (`/f/<slug>`) |
-| CRM | Leads with the Workspace's own stages, contacts, groups, custom fields, tasks, boards, CSV import |
+| CRM | Leads with the Workspace's own stages, contacts, groups, custom fields, boards, CSV import. Tasks have a title and status only in the UI |
 | Insights and Recommendations | Rule-based: business understanding, knowledge gaps, weekly Agent activity; one primary Recommendation |
 | Email Channel | Send and receive. The Agent does not answer email |
 | Connections | Google Workspace, Sheets, Analytics, Business Profile; Facebook, Instagram, WhatsApp; Telegram |

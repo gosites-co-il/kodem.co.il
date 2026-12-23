@@ -28,7 +28,7 @@ import { FeaturedIntegrations } from '../integrations/featured-integrations';
 import { IntegrationIcon } from '../integrations/integration-icons';
 import { WhatsAppSignupWizard } from '../integrations/whatsapp-signup-wizard';
 import { AgentActivityCard } from '../agent/agent-activity-card';
-import { AgentTryChat } from '../agent/agent-try-chat';
+import { AgentActivation } from '../agent/agent-activation';
 
 function hasLinkedWhatsApp(
   catalog: Awaited<ReturnType<typeof api.listConnectionsCatalog>>['catalog'],
@@ -293,7 +293,7 @@ export function DashboardContent() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <AgentTryChat businessName={overview.profile.name} />
+            <AgentActivation businessName={overview.profile.name} />
           </CardContent>
         </Card>
       ) : null}

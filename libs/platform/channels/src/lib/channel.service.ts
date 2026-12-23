@@ -8,6 +8,8 @@ import type {
   EmailMessagesResult,
   EmailSendInput,
   EmailSendResult,
+  BindConnectionResourceInput,
+  WhatsAppEmbeddedSignupCompleteInput,
   MessagingMessageItem,
   MessagingMessagesResult,
   MessagingSendInput,
@@ -38,6 +40,7 @@ import {
   getChannelDefinition,
 } from '@kodem/platform/catalog';
 import { ConnectionService } from '@kodem/platform/connections';
+import { openWhatsAppChannel } from './whatsapp-channel';
 
 const META_CHANNEL_INTEGRATION: Partial<
   Record<ChannelType, 'facebook' | 'instagram' | 'whatsapp'>
@@ -185,6 +188,43 @@ export class ChannelService {
     if (!result.success || !result.connection) return result;
     await this.configure(workspaceId, 'telegram', { connectionId: result.connection.id }, actorId);
     return result;
+  }
+
+  /** Finish Meta's WhatsApp signup and open the WhatsApp channel for the number. */
+  async connectWhatsApp(
+    workspaceId: WorkspaceId,
+    input: WhatsAppEmbeddedSignupCompleteInput,
+    actorId: UserId,
+  ): Promise<ConnectionActionResult> {
+    const result = await this.connectionService.completeWhatsAppEmbeddedSignup(workspaceId, actorId, input);
+    return this.openWhatsApp(workspaceId, result, actorId);
+  }
+
+  /** Choose what a connection works with; a WhatsApp number also opens its channel. */
+  async bindConnectionResource(
+    workspaceId: WorkspaceId,
+    connectionId: string,
+    input: BindConnectionResourceInput,
+    actorId: UserId,
+  ): Promise<ConnectionActionResult> {
+    const result = await this.connectionService.bindResource(workspaceId, connectionId, actorId, input);
+    if (result.connection?.integrationId !== 'whatsapp') return result;
+    return this.openWhatsApp(workspaceId, result, actorId);
+  }
+
+  private openWhatsApp(
+    workspaceId: WorkspaceId,
+    result: ConnectionActionResult,
+    actorId: UserId,
+  ): Promise<ConnectionActionResult> {
+    return openWhatsAppChannel(
+      {
+        current: () => this.getByType(workspaceId, 'whatsapp'),
+        isLive: async (id) => (await this.connections.findById(workspaceId, id))?.status === 'connected',
+        configure: (id) => this.configure(workspaceId, 'whatsapp', { connectionId: id as ConnectionId }, actorId),
+      },
+      result,
+    );
   }
 
   async disconnect(
