@@ -4,5 +4,13 @@
   "sourceRoot": "apps/app",
   "projectType": "application",
   "tags": ["type:app", "scope:web"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/apps/app"],
+      "options": {
+        "jestConfig": "apps/app/jest.config.cts"
+      }
+    }
+  }
 }

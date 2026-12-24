@@ -1,0 +1,110 @@
+import type { SiteCrawlView, SitePageFailure, SiteSourceView } from '@kodem/contracts';
+import { Button } from '@kodem/design-system/components/ui/button';
+import { Progress } from '@kodem/design-system/components/ui/progress';
+import { BlockedSiteNote } from './blocked-site-note';
+import { FAILURE_LABELS, isBlocked } from './labels';
+
+export function isCrawling(crawl: SiteCrawlView | null): boolean {
+  return crawl?.status === 'pending' || crawl?.status === 'running';
+}
+
+/** What the latest crawl of a source needs the owner to know. Nothing after a clean one. */
+export function CrawlStatus({
+  source,
+  canEdit,
+  busy,
+  onCancel,
+  onPublish,
+}: {
+  source: SiteSourceView;
+  canEdit: boolean;
+  busy: boolean;
+  onCancel: (crawlId: string) => void;
+  onPublish: (crawlId: string) => void;
+}) {
+  const { crawl, host } = source;
+  if (!crawl) return null;
+  const blocked = isBlocked(crawl.failures);
+
+  if (isCrawling(crawl)) {
+    return (
+      <section className="space-y-3 rounded-md border p-4" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium">
+            {crawl.processed === 0 ? `מתחילים לסרוק את ${host}` : `סורקים את ${host}: ${crawl.processed} מתוך ${crawl.total}`}
+          </p>
+          {canEdit ? (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onCancel(crawl.id)}>
+              ביטול
+            </Button>
+          ) : null}
+        </div>
+        <Progress
+          dir="ltr"
+          aria-label="התקדמות הסריקה"
+          className="h-2 bg-muted"
+          value={crawl.total ? Math.round((crawl.processed / crawl.total) * 100) : 0}
+        />
+        <p className="text-sm text-muted-foreground">
+          {crawl.saved} נשמרו · {crawl.failed} נכשלו. המידע הקיים נשאר פעיל עד סוף הסריקה.
+        </p>
+      </section>
+    );
+  }
+
+  if (crawl.status === 'awaiting_approval') {
+    return (
+      <section className="space-y-3 rounded-md border p-4" role="status">
+        <p className="text-sm font-medium">
+          רק {crawl.saved} מתוך {crawl.total} דפים נסרקו בהצלחה ב-{host}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          המידע הקיים עדיין פעיל. אפשר להחליף אותו במה שנסרק, או להשאיר אותו.
+        </p>
+        <FailureList failures={crawl.failures} />
+        {blocked ? <BlockedSiteNote /> : null}
+        {canEdit ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" disabled={busy} onClick={() => onPublish(crawl.id)}>
+              הפעלה בכל זאת
+            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onCancel(crawl.id)}>
+              השארת המידע הקיים
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
+  if (crawl.status === 'failed') {
+    return (
+      <section className="space-y-3 rounded-md border border-destructive/40 p-4" role="status">
+        <p className="text-sm font-medium">
+          {crawl.errorCode === 'interrupted'
+            ? `הסריקה של ${host} נעצרה באמצע. אפשר להתחיל אותה שוב.`
+            : `לא הצלחנו לקרוא אף דף ב-${host}`}
+        </p>
+        <FailureList failures={crawl.failures} />
+        {blocked ? <BlockedSiteNote /> : null}
+      </section>
+    );
+  }
+  return null;
+}
+
+function FailureList({ failures }: { failures: SitePageFailure[] }) {
+  if (failures.length === 0) return null;
+  return (
+    <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
+      {failures.map(({ url, reason }) => (
+        <li key={url} className="flex flex-wrap justify-between gap-x-4">
+          <bdi dir="ltr" className="min-w-0 break-all">
+            {url}
+          </bdi>
+          <span className="text-muted-foreground">{FAILURE_LABELS[reason]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

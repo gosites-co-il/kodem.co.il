@@ -63,7 +63,7 @@ export default function BusinessProfilePage() {
       const next = await api.refreshBusinessRecord();
       setRecord(next);
     } catch (err) {
-      setError(isApiError(err) ? err.message : 'הרענון נכשל. המידע הקיים נשמר.');
+      setError(isApiError(err) ? err.message : 'הסנכרון נכשל. המידע הקיים נשמר.');
     } finally {
       setSyncing(false);
     }
@@ -94,12 +94,15 @@ export default function BusinessProfilePage() {
     <main className="mx-auto max-w-3xl space-y-8 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {note ? <p className="me-auto text-sm text-muted-foreground">{note}</p> : null}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" asChild>
+            <Link href={ROUTES.workspaceBusinessPages}>דפי האתר</Link>
+          </Button>
           <Button type="button" variant="outline" asChild>
             <Link href={ROUTES.workspaceBusinessTry}>בדיקת אתר</Link>
           </Button>
           <Button type="button" onClick={() => void refresh()} disabled={syncing || saving || editingDetails}>
-            רענון
+            סנכרון חיבורים
           </Button>
         </div>
       </div>
