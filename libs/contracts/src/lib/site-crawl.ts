@@ -140,7 +140,12 @@ export interface SiteDiscoveryView {
   complete: boolean;
 }
 
-export const SITE_CRAWL_LIMITS = { maxExternalSources: 5, successThreshold: 0.8 } as const;
+export const SITE_CRAWL_LIMITS = {
+  maxExternalSources: 5,
+  successThreshold: 0.8,
+  /** Superseded versions kept per page. */
+  keptVersions: 5,
+} as const;
 
 export interface SiteCrawlPlan {
   /** Scanners working on one crawl, and its ceiling of requests per second. */

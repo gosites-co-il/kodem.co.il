@@ -49,6 +49,10 @@ model Workspace {
   crmSettings          CrmSettings?
   agentSettings        AgentSettings?
   businessSearchLogs   BusinessSearchLog[]
+  siteSources          SiteSource[]
+  siteCrawls           SiteCrawl[]
+  siteCrawlPages       SiteCrawlPage[]
+  siteCrawlUrls        SiteCrawlUrl[]
   connections          WorkspaceConnection[]
   channels             WorkspaceChannel[]
 }
@@ -424,18 +428,18 @@ model CrmLead {
 }
 
 model CrmContact {
-  id          String   @id
-  workspaceId String
-  name        String
-  email       String?
-  phone       String?
-  notes       String?
+  id           String   @id
+  workspaceId  String
+  name         String
+  email        String?
+  phone        String?
+  notes        String?
   /// Ids of the workspace's contact groups (CrmSettings.groups).
   groupIds     String[] @default([])
   /// Custom field values by field id (CrmSettings.fields).
   customFields Json     @default("{}")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   workspace     Workspace            @relation(fields: [workspaceId], references: [id])
   leads         CrmLead[]
@@ -539,18 +543,18 @@ model CrmBoardItem {
 /// No row means the agent is off. Only the owner turns it on, after trying it;
 /// connecting a channel does not.
 model AgentSettings {
-  workspaceId    String   @id
-  enabled        Boolean  @default(false)
+  workspaceId    String    @id
+  enabled        Boolean   @default(false)
   /// When the owner first got a reply in "try your agent"; required to turn it on.
   triedAt        DateTime?
   /// False: agents from before approval was required still use unapproved facts.
-  approvedOnly   Boolean  @default(true)
+  approvedOnly   Boolean   @default(true)
   /// JSON map of channel type -> "auto" | "off".
-  channelModes   String   @default("{}")
+  channelModes   String    @default("{}")
   /// Sent when the agent has no grounded answer; empty means the default text.
-  handoffMessage String   @default("")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  handoffMessage String    @default("")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
@@ -715,4 +719,156 @@ model ConversationMessage {
 
   @@unique([workspaceId, externalMessageId])
   @@index([conversationId, time])
+}
+
+/// A website, or one external page, that Kodem reads a business's own content from.
+model SiteSource {
+  id           String    @id
+  workspaceId  String
+  /// "website" | "external_page".
+  kind         String
+  baseUrl      String
+  host         String
+  status       String    @default("active")
+  /// JSON string[]: pages the owner deleted. A crawl never brings them back.
+  excludedUrls Json      @default("[]")
+  /// "off" | "weekly" | "monthly".
+  every        String    @default("off")
+  nextCrawlAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  crawls    SiteCrawl[]
+  pages     SiteCrawlPage[]
+
+  @@unique([workspaceId, kind, baseUrl])
+  @@index([nextCrawlAt])
+}
+
+/// One run over selected pages of a source.
+model SiteCrawl {
+  id                String    @id
+  workspaceId       String
+  sourceId          String
+  /// Null for a scheduled crawl.
+  requestedBy       String?
+  /// "pending" | "running" | "awaiting_approval" | "done" | "failed" | "canceled".
+  status            String    @default("pending")
+  /// "replace" | "merge".
+  mode              String
+  /// "preparing" | "fetching" | "finishing".
+  phase             String    @default("preparing")
+  idempotencyKey    String
+  /// JSON string[].
+  urls              Json
+  /// How many scanners may work on it at once.
+  scanners          Int       @default(1)
+  /// Blocked answers in a row; the crawl gives up on the site at the third.
+  blockedStreak     Int       @default(0)
+  lastServedAt      DateTime?
+  /// JSON SitePageFailure[].
+  failures          Json      @default("[]")
+  /// JSON string[]: pages verified as gone.
+  goneUrls          Json      @default("[]")
+  discoveryComplete Boolean   @default(false)
+  discoveredCount   Int       @default(0)
+  processedCount    Int       @default(0)
+  savedCount        Int       @default(0)
+  failedCount       Int       @default(0)
+  quotaReserved     Int       @default(0)
+  /// Null until charged, so a repeated finish never charges twice.
+  quotaConsumed     Int?
+  /// Times the current phase was claimed.
+  attempts          Int       @default(0)
+  claimedAt         DateTime?
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  errorCode         String?
+  /// "pending" | "running" | "done" | "partial" | "failed"; null when there is nothing to analyze.
+  analysisStatus    String?
+  analysisClaimedAt DateTime?
+  analysisAttempts  Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source    SiteSource      @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  pages     SiteCrawlPage[]
+  queue     SiteCrawlUrl[]
+
+  // The migration also adds a partial unique index: one pending or running crawl per source.
+  @@unique([workspaceId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([sourceId, createdAt])
+  @@index([analysisStatus])
+}
+
+/// An immutable version of a page's text.
+model SiteCrawlPage {
+  id                String   @id
+  workspaceId       String
+  sourceId          String
+  crawlId           String
+  url               String
+  canonicalUrl      String?
+  version           Int
+  /// "staged" | "active" | "superseded" | "absent".
+  status            String   @default("staged")
+  /// "new" | "changed" | "unchanged", set when published.
+  change            String?
+  title             String?
+  text              String
+  contentHash       String
+  contentLength     Int
+  httpStatus        Int
+  extractionVersion Int
+  language          String?
+  /// JSON-LD nodes about the business.
+  structuredData    Json     @default("[]")
+  fetchedAt         DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source    SiteSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  crawl     SiteCrawl  @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+
+  // The migration also adds a partial unique index: one active version per page.
+  @@unique([sourceId, url, version])
+  @@index([workspaceId, sourceId, url, status])
+  @@index([workspaceId, crawlId])
+}
+
+/// The queue of a running crawl. Its rows are deleted when the crawl settles.
+model SiteCrawlUrl {
+  id          String    @id
+  workspaceId String
+  crawlId     String
+  url         String
+  /// "page" | "gone_check".
+  kind        String    @default("page")
+  /// "queued" | "claimed" | "done" | "failed" | "gone".
+  status      String    @default("queued")
+  reason      String?
+  attempts    Int       @default(0)
+  claimedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  crawl     SiteCrawl @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+
+  @@unique([crawlId, url])
+  @@index([crawlId, status])
+}
+
+/// Paces requests to a site across all crawler instances. Holds no customer data.
+model SiteHostSlot {
+  host       String   @id
+  nextAt     DateTime
+  intervalMs Int      @default(1000)
+  goodStreak Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }

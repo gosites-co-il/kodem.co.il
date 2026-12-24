@@ -8,7 +8,7 @@
 
 **Tech Stack:** Nx 23, TypeScript strict, NestJS 11, Next.js, Prisma 6 (PostgreSQL), Jest + ts-jest, `htmlparser2` ^10.1.0 (already installed transitively; becomes a direct dependency).
 
-**Spec:** `docs/superpowers/specs/2026-12-24-site-crawl-design.md` (Hebrew, update 7)
+**Spec:** `docs/superpowers/specs/2026-12-24-site-crawl-design.md` (Hebrew, update 8)
 
 ## Global Constraints
 
@@ -377,6 +377,10 @@ Expected: FAIL, repository missing.
 
 ---
 
+**Version cap (spec section 4):** `publish` and approval keep the 5 newest `superseded` versions of each page (`SITE_CRAWL_LIMITS.keptVersions`) and delete older ones in the same transaction. Test: after 8 changed crawls a page has 1 active and 5 superseded rows, the newest ones; `absent` rows are not counted or deleted.
+
+---
+
 ### Task 7: Fetching politely and discovering pages
 
 **Files:** Create `libs/platform/site-crawl/` (project files copied from `libs/platform/usage`, name `platform-site-crawl`, tag `scope:platform`), `src/index.ts`, and in `src/lib/`: `site-fetcher.ts`, `site-discovery.ts`, with a `.spec.ts` for each. Modify `tsconfig.base.json` (`@kodem/platform/site-crawl`).
@@ -614,7 +618,26 @@ export class SiteAnalysisService { analyze(input: { workspaceId: WorkspaceId; pa
 
 ---
 
-### Task 16: End-to-end check and documentation
+### Task 16: Export active pages as files
+
+**Files:** Create `libs/platform/site-crawl/src/lib/page-export.ts` (pure: file names and Markdown), `site-export.service.ts`, `blob-page-store.ts`, a spec for the first two. Modify the schema and a new migration (`SiteSource.exportPendingAt?`, `exportAttempts Int`), the repository, the runner, workspace deletion, `.env.example`, `AGENTS.md`, `deploy/azure/main.bicep`.
+
+**Interfaces — produces:**
+
+```ts
+export interface PageStore { list(prefix: string): Promise<string[]>; put(path: string, body: string): Promise<void>; remove(path: string): Promise<void> }
+export function exportFiles(workspaceId: WorkspaceId, sourceId: string, pages: ExportPage[]): { path: string; body: string }[];   // sites/<workspaceId>/<sourceId>/<slug>-<hash8>.md and index.json
+export class SiteExportService { exportSource(workspaceId: WorkspaceId, sourceId: string): Promise<void>; removeWorkspace(workspaceId: WorkspaceId): Promise<void> }
+```
+
+- [ ] **Step 1: Failing tests:** two URLs with the same slug get different names; `..`, slashes and Hebrew in a URL never leave the workspace's folder; a title with quotes or a line break cannot break the front matter; a page that is no longer active is removed from the store; one workspace's export never lists or removes another's files; a failing store leaves the crawl `done` and the export pending with a retry; no storage configured → nothing is marked or sent.
+- [ ] **Step 2: Implement.** Publishing, deleting a page and approving set `exportPendingAt` in the same transaction; `step` exports pending sources after analysis. Private container, managed identity, no keys. Blob Storage is new in the deployment: the Bicep change is written, never deployed from here.
+- [ ] **Step 3:** Run `CI=true npx nx run-many -t test,lint -p platform-site-crawl,database`. Expected: PASS.
+- [ ] **Step 4: Commit** `feat(site-crawl): export active pages as files for other services`
+
+---
+
+### Task 17: End-to-end check and documentation
 
 **Files:** Modify `docs/01-product/capabilities.md`, `CLAUDE.md` (the two new libraries), the spec (status, and the section "Decisions This Plan Adds").
 

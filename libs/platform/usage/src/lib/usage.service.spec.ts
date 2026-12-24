@@ -29,7 +29,7 @@ describe('UsageService', () => {
         resolve: async () => ({
           planId: 'free',
           modules: [],
-          limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1 },
+          limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1, site_pages: 30 },
         }),
         hasModule: async () => true,
         getLimit: async () => 500,
@@ -82,7 +82,7 @@ describe('UsageService', () => {
         resolve: async () => ({
           planId: 'free',
           modules: [],
-          limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1 },
+          limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1, site_pages: 30 },
         }),
         hasModule: async () => true,
         getLimit: async () => 500,

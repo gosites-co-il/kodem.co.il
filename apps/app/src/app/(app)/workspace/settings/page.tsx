@@ -62,6 +62,7 @@ const LIMIT_LABELS: Record<UsageMetric, string> = {
   events: 'אירועים',
   ai_requests: 'בקשות AI',
   workspaces: 'סביבות עבודה',
+  site_pages: 'דפי אתר בחודש',
 };
 
 function display(value: string | null | undefined): string {

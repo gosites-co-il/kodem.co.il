@@ -79,6 +79,10 @@ export class AdminRepository {
       await tx.recommendationRecord.deleteMany({ where: { workspaceId } });
       await tx.businessReport.deleteMany({ where: { workspaceId } });
       await tx.businessProfile.deleteMany({ where: { workspaceId } });
+      await tx.siteCrawlUrl.deleteMany({ where: { workspaceId } });
+      await tx.siteCrawlPage.deleteMany({ where: { workspaceId } });
+      await tx.siteCrawl.deleteMany({ where: { workspaceId } });
+      await tx.siteSource.deleteMany({ where: { workspaceId } });
       await tx.event.deleteMany({ where: { workspaceId } });
       await tx.usageEvent.deleteMany({ where: { workspaceId } });
       await tx.auditEvent.deleteMany({ where: { workspaceId } });
