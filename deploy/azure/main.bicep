@@ -209,6 +209,10 @@ param apiMaxReplicas int = 3
 param appMinReplicas int = 1
 param appMaxReplicas int = 3
 
+@description('Replica bounds for the website crawler. Its replicas share one queue, and no website is ever read faster because there are more of them.')
+param crawlerMinReplicas int = 1
+param crawlerMaxReplicas int = 2
+
 @description('Replica bounds for the marketing container app.')
 param marketingMinReplicas int = 1
 param marketingMaxReplicas int = 3
@@ -218,6 +222,7 @@ param marketingMaxReplicas int = 3
 // API_ORIGIN=http://kodem-api at build time and must resolve in dev and prod alike.
 var apiAppName = 'kodem-api'
 var workerAppName = 'kodem-worker'
+var crawlerAppName = 'kodem-crawler'
 var webAppName = 'kodem-app'
 var marketingAppName = 'kodem-marketing'
 var migrateJobName = 'kodem-migrate'
@@ -668,6 +673,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
           }
           env: [
             { name: 'NODE_ENV', value: 'production' }
+            { name: 'WORKER_JOBS', value: 'events' }
             { name: 'WORKER_PORT', value: '3334' }
             { name: 'WORKER_POLL_MS', value: '2000' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
@@ -698,6 +704,90 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
       scale: {
         minReplicas: 1
         maxReplicas: 1
+      }
+    }
+  }
+}
+
+// The same image as the worker, running only website crawls. Its replicas share the
+// work through the database, so it scales on its own without touching the event queue.
+resource crawler 'Microsoft.App/containerApps@2025-07-01' = {
+  name: crawlerAppName
+  location: location
+  identity: managedIdentity
+  dependsOn: [
+    api
+  ]
+  properties: {
+    managedEnvironmentId: containerEnv.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      registries: registryConfig
+      secrets: [
+        // Its scanners mostly wait for websites: a small pool per replica keeps the
+        // other services' connections free when it scales out.
+        {
+          name: 'database-url'
+          value: '${databaseUrl}&connection_limit=4&pool_timeout=20'
+        }
+        {
+          name: 'ai-api-key'
+          value: empty(aiApiKey) ? 'ai-api-key' : aiApiKey
+        }
+      ]
+    }
+    template: {
+      revisionSuffix: revisionSuffix
+      // Longer than one page request, so a stopped scanner can hand its page back.
+      terminationGracePeriodSeconds: 30
+      containers: [
+        {
+          name: 'crawler'
+          image: '${loginServer}/kodem-worker:${imageTag}'
+          resources: {
+            cpu: json('0.25')
+            memory: '0.5Gi'
+          }
+          env: [
+            { name: 'NODE_ENV', value: 'production' }
+            { name: 'WORKER_JOBS', value: 'crawl' }
+            { name: 'WORKER_PORT', value: '3334' }
+            { name: 'WORKER_POLL_MS', value: '2000' }
+            { name: 'SITE_CRAWL_SCANNERS', value: '8' }
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
+            // The content analysis of a finished crawl runs here.
+            { name: 'AI_PROVIDER', value: aiProvider }
+            { name: 'AI_API_KEY', secretRef: 'ai-api-key' }
+          ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: {
+                path: '/worker/health'
+                port: 3334
+              }
+              initialDelaySeconds: 30
+              periodSeconds: 30
+              failureThreshold: 3
+            }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: crawlerMinReplicas
+        maxReplicas: crawlerMaxReplicas
+        rules: [
+          {
+            name: 'cpu'
+            custom: {
+              type: 'cpu'
+              metadata: {
+                type: 'Utilization'
+                value: '60'
+              }
+            }
+          }
+        ]
       }
     }
   }

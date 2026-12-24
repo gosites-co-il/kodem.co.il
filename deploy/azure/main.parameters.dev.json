@@ -14,6 +14,8 @@
     "appMinReplicas": { "value": 1 },
     "appMaxReplicas": { "value": 2 },
     "marketingCustomDomain": { "value": "dev.kodem.co.il" },
+    "crawlerMinReplicas": { "value": 1 },
+    "crawlerMaxReplicas": { "value": 1 },
     "marketingMinReplicas": { "value": 1 },
     "marketingMaxReplicas": { "value": 2 },
     "superAdminEmail": { "value": "dev@kodem.co.il" }
