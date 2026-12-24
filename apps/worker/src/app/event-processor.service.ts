@@ -13,6 +13,7 @@ import {
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
 import { ChannelAgentService, MAX_INTERRUPTIONS } from '@kodem/platform/agent';
+import { CrawlMailer } from '@kodem/platform/site-crawl';
 import { WorkspaceSetupService } from '@kodem/platform/workspace';
 import {
   toInsight,
@@ -57,6 +58,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   private readonly channelRepo = new WorkspaceChannelRepository();
   private readonly setupService = new WorkspaceSetupService();
   private readonly channelAgent = new ChannelAgentService();
+  private readonly crawlMailer = new CrawlMailer();
   private readonly agentActivity = new AgentActivityRepository();
   private interval?: ReturnType<typeof setInterval>;
   private current: Promise<number> | null = null;
@@ -187,9 +189,10 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
         return;
       }
 
-      // Message traffic does not change the business picture: skip the
-      // insight pipeline for it.
+      // Messages and crawls do not change the business picture by themselves:
+      // skip the insight pipeline for them.
       if (EVENTS_WITHOUT_INSIGHTS.has(event.type)) {
+        await this.crawlMailer.notify(event);
         await this.eventStore.markCompleted(event.id);
         return;
       }

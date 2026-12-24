@@ -1,6 +1,8 @@
 import type { PublishPlan, PublishState, UserId, WorkspaceId } from '@kodem/contracts';
 import { AdminRepository } from './admin-repository';
 import { PrismaClient } from './client';
+import { MemberRepository } from './platform-repositories';
+import { NotificationOutboxRepository } from './saas-repositories';
 import {
   SiteCrawlActiveError,
   SiteCrawlNotFoundError,
@@ -453,5 +455,20 @@ const replaceAll = (state: PublishState): PublishPlan => {
       await repo.reserveHostSlot('h.co.il', 100);
       expect(await db.siteHostSlot.findUnique({ where: { host: 'h.co.il' } })).toMatchObject({ intervalMs: 1000 });
     });
+  });
+
+  it('knows who already got an email about an event', async () => {
+    await db.member.create({ data: { id: `mem_${ws}`, workspaceId: ws, userId: USER, role: 'owner' } });
+    expect(await new MemberRepository().listEmails(ws)).toEqual(['crawl@test.local']);
+
+    const outbox = new NotificationOutboxRepository();
+    await outbox.enqueue({
+      type: 'system.notification', channel: 'email', workspaceId: ws,
+      payload: { type: 'system.notification', to: 'a@x.co', data: { key: 'evt_1' } },
+    });
+    expect(await outbox.wasQueued(ws, 'a@x.co', 'evt_1')).toBe(true);
+    expect(await outbox.wasQueued(ws, 'b@x.co', 'evt_1')).toBe(false);
+    expect(await outbox.wasQueued(ws, 'a@x.co', 'evt_2')).toBe(false);
+    expect(await outbox.wasQueued(await newWorkspace(), 'a@x.co', 'evt_1')).toBe(false);
   });
 });

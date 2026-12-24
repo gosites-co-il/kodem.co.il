@@ -236,6 +236,15 @@ export class MemberRepository {
     return this.db.member.count({ where: { userId } });
   }
 
+  async listEmails(workspaceId: WorkspaceId): Promise<string[]> {
+    const rows = await this.db.member.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'asc' },
+      select: { user: { select: { email: true } } },
+    });
+    return rows.map((row) => row.user.email);
+  }
+
   async listByWorkspace(workspaceId: WorkspaceId): Promise<Member[]> {
     const rows = await this.db.member.findMany({
       where: { workspaceId },
