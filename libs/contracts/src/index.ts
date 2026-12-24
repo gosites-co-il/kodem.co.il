@@ -30,6 +30,7 @@ export * from './lib/auth';
 export * from './lib/subscription';
 export * from './lib/pricing';
 export * from './lib/billing';
+export * from './lib/billing-record';
 export * from './lib/catalog';
 export * from './lib/feature-flags';
 export * from './lib/usage';
