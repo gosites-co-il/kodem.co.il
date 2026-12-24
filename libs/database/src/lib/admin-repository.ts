@@ -1,5 +1,6 @@
 import { normalizePlanId, PlanId, UserId, WorkspaceId } from '@kodem/contracts';
 import { getPrismaClient } from './client';
+import { requestExport } from './site-export-repository';
 import { mapWorkspaceRowToDomain } from './mappers/workspace.mapper';
 
 export interface AdminWorkspaceRow {
@@ -79,6 +80,8 @@ export class AdminRepository {
       await tx.recommendationRecord.deleteMany({ where: { workspaceId } });
       await tx.businessReport.deleteMany({ where: { workspaceId } });
       await tx.businessProfile.deleteMany({ where: { workspaceId } });
+      const sources = await tx.siteSource.findMany({ where: { workspaceId }, select: { id: true } });
+      await requestExport(tx, workspaceId, sources.map((source) => source.id));
       await tx.siteCrawlUrl.deleteMany({ where: { workspaceId } });
       await tx.siteCrawlPage.deleteMany({ where: { workspaceId } });
       await tx.siteCrawl.deleteMany({ where: { workspaceId } });

@@ -7,3 +7,5 @@ export * from './lib/site-crawl-schedule';
 export * from './lib/crawl-mail';
 export * from './lib/site-analysis.service';
 export * from './lib/site-analysis-runner';
+export * from './lib/blob-page-store';
+export * from './lib/site-export.service';

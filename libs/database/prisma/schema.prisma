@@ -746,6 +746,22 @@ model SiteSource {
   @@index([nextCrawlAt])
 }
 
+/// A source whose files have to be made equal to its active pages. No relations:
+/// it outlives the source and the workspace, to remove their files.
+model SiteExport {
+  sourceId    String    @id
+  workspaceId String
+  /// Grows with each request, so that one made during an export is not lost.
+  revision    Int       @default(1)
+  attempts    Int       @default(0)
+  nextTryAt   DateTime
+  leasedUntil DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([nextTryAt])
+}
+
 /// One run over selected pages of a source.
 model SiteCrawl {
   id                String    @id

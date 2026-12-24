@@ -44,6 +44,21 @@ images to and an identity that can already pull them.
 | Log Analytics workspace | `kodem-<env>-logs` | |
 | Managed certificate | one per custom domain | Free, issued by Container Apps, renewed automatically |
 | User-assigned identity | `kodem-<env>-identity` | Created by the bootstrap script, granted `AcrPull` |
+| Storage account | `kodem<env><hash>` | Only with `siteExportEnabled` (off by default). Private `site-pages` container: a copy of each customer's active website pages, for other services |
+
+**Turning on the site export.** Set `siteExportEnabled` to `true` in the environment's
+parameters file and deploy. Then grant the identity access, once per environment, as
+someone who may create role assignments:
+
+```bash
+az role assignment create --role "Storage Blob Data Contributor" \
+  --assignee-object-id "$(az identity show -g <resource-group> -n kodem-<env>-identity --query principalId -o tsv)" \
+  --assignee-principal-type ServicePrincipal \
+  --scope "$(az storage account list -g <resource-group> --query '[0].id' -o tsv)"
+```
+
+Until the role is granted the worker logs `Storage GET failed: 403` and tries again by
+itself. A service that reads the files gets `Storage Blob Data Reader`, never a key.
 
 The app domain remains the entrypoint for the authenticated SaaS UI: Next.js rewrites
 `/api/*` to `http://kodem-api` over the environment's internal network, so a page load

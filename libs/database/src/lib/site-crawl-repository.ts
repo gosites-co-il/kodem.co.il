@@ -20,6 +20,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from '@kodem/contracts';
+import { requestExport } from './site-export-repository';
 import { Prisma, PrismaClient, getPrismaClient } from './client';
 import {
   SITE_PAGE_FIELDS,
@@ -598,6 +599,7 @@ export class SiteCrawlRepository {
           analysisStatus: result.activate.length ? 'pending' : null,
         },
       });
+      await requestExport(tx, workspaceId, [sourceId]);
       await saveEvent(tx, workspaceId, 'setup.site_crawl.completed', {
         crawlId,
         sourceId,
@@ -764,6 +766,7 @@ export class SiteCrawlRepository {
       // Before the source itself: a scanner locks its crawl first and then refers to the source.
       await tx.$queryRaw`SELECT "id" FROM "SiteCrawl" WHERE "sourceId" = ${source.id} ORDER BY "id" FOR UPDATE`;
       const deleted = await tx.siteCrawlPage.deleteMany({ where: { workspaceId, sourceId: source.id, url } });
+      await requestExport(tx, workspaceId, [source.id]);
       if (source.kind === 'external_page') {
         await tx.siteSource.delete({ where: { id: source.id } });
       } else {

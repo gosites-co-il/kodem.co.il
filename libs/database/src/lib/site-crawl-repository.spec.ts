@@ -14,6 +14,9 @@ import {
   type CrawlJob,
   type UrlJob,
 } from './site-crawl-repository';
+import { SiteExportRepository } from './site-export-repository';
+
+jest.setTimeout(20_000);
 
 /**
  * These rules live in PostgreSQL, so they need a real, disposable database:
@@ -582,6 +585,66 @@ const replaceAll = (state: PublishState): PublishPlan => {
       await repo.setSchedule(ws, id, 'off', null);
       await publish();
       expect(await repo.getSource(ws, id)).toMatchObject({ every: 'off', nextCrawlAt: null });
+    });
+  });
+
+  describe('the file export', () => {
+    let exports: SiteExportRepository;
+    let sourceId: string;
+    beforeEach(async () => {
+      exports = new SiteExportRepository(db);
+      await db.siteExport.deleteMany();
+      sourceId = (await source()).id;
+      await crawlAll(sourceId, urls(2), 'h1');
+    });
+    const claim = async () => {
+      const job = await exports.claimExport();
+      if (!job) throw new Error('nothing to export');
+      return job;
+    };
+
+    it('is requested by a published crawl, and given to one instance', async () => {
+      const jobs = (await Promise.all([exports.claimExport(), exports.claimExport()])).filter((job) => job !== null);
+      expect(jobs).toEqual([{ workspaceId: ws, sourceId, revision: 1, attempt: 1 }]);
+      const first = await exports.exportPages(jobs[0], null, 1);
+      const rest = await exports.exportPages(jobs[0], first[0].id, 10);
+      expect([...first, ...rest].map((page) => page.url).sort()).toEqual(['https://s.co.il/p0', 'https://s.co.il/p1']);
+      expect(first[0]).toMatchObject({ title: 'T', text: 'טקסט', language: 'he' });
+      await exports.completeExport(jobs[0]);
+      expect(await db.siteExport.count()).toBe(0);
+    });
+
+    it('runs again when the pages changed during the export', async () => {
+      const job = await claim();
+      const [page] = await exports.exportPages(job, null, 1);
+      await repo.deletePage(ws, page.id);
+      expect(await exports.claimExport()).toBeNull();
+      await exports.completeExport(job);
+      const again = await claim();
+      expect(again.revision).toBe(2);
+      expect(await exports.exportPages(again, null, 10)).toHaveLength(1);
+    });
+
+    it('waits longer after each failure', async () => {
+      const job = await claim();
+      await exports.retryExport(job);
+      expect(await exports.claimExport()).toBeNull();
+      await db.siteExport.updateMany({ data: { nextTryAt: new Date(0) } });
+      expect((await claim()).attempt).toBe(2);
+    });
+
+    it('is taken over from an instance that stopped', async () => {
+      await claim();
+      await db.siteExport.updateMany({ data: { leasedUntil: new Date(0) } });
+      expect((await claim()).attempt).toBe(2);
+    });
+
+    it('outlives the workspace, to remove its files', async () => {
+      await exports.completeExport(await claim());
+      await new AdminRepository().deleteWorkspace(ws);
+      const job = await claim();
+      expect(job).toMatchObject({ workspaceId: ws, sourceId });
+      expect(await exports.exportPages(job, null, 10)).toEqual([]);
     });
   });
 });

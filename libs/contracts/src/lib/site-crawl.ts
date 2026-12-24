@@ -56,6 +56,16 @@ export interface AnalysisPage {
   structuredData: Record<string, unknown>[];
 }
 
+/** An active page as it is written to a file. */
+export interface ExportPage {
+  id: string;
+  url: string;
+  title: string | null;
+  text: string;
+  language: string | null;
+  fetchedAt: string;
+}
+
 export interface SitePageFailure {
   url: string;
   reason: SiteFailureReason;

@@ -13,7 +13,7 @@ Nx (v23) integrated monorepo for **Kodem**. See `.cursor/rules/nx.md` for struct
 | **api** | `apps/api` | NestJS backend | `CI=true npx nx serve api` | http://localhost:3333/api |
 | **worker** | `apps/worker` | NestJS engine runner | `CI=true npx nx serve worker` | http://localhost:3334/worker |
 
-The worker also crawls customers' websites. `WORKER_JOBS` chooses what an instance runs: `events`, `crawl`, or both when it is empty (local and Docker Compose). On Azure `kodem-worker` runs `events` and `kodem-crawler`, the same image, runs `crawl`. Pages are analyzed with AI by `events`, never by the crawler.
+The worker also crawls customers' websites. `WORKER_JOBS` chooses what an instance runs: `events`, `crawl`, or both when it is empty (local and Docker Compose). On Azure `kodem-worker` runs `events` and `kodem-crawler`, the same image, runs `crawl`. Pages are analyzed with AI by `events`, never by the crawler. With `SITE_EXPORT_CONTAINER_URL` (`siteExportEnabled` in Bicep, off by default) it also copies active pages to private Blob Storage.
 
 ### Library layout (`libs/`)
 

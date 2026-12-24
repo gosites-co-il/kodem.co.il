@@ -213,6 +213,9 @@ param appMaxReplicas int = 3
 param crawlerMinReplicas int = 1
 param crawlerMaxReplicas int = 2
 
+@description('Copies the active website pages of each customer to a private storage container. The identity needs a role on it first: see the README.')
+param siteExportEnabled bool = false
+
 @description('Replica bounds for the marketing container app.')
 param marketingMinReplicas int = 1
 param marketingMaxReplicas int = 3
@@ -357,6 +360,41 @@ var managedIdentity = {
     '${identity.id}': {}
   }
 }
+
+// Only the managed identity opens it: no keys and no public access. Its role is granted
+// by hand, because the CI principal cannot create role assignments.
+resource siteStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = if (siteExportEnabled) {
+  name: 'kodem${environmentName}${uniqueString(resourceGroup().id)}'
+  location: location
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+  properties: {
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource siteStorageBlobs 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = if (siteExportEnabled) {
+  parent: siteStorage
+  name: 'default'
+}
+
+resource sitePagesContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = if (siteExportEnabled) {
+  parent: siteStorageBlobs
+  name: 'site-pages'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+var siteExportEnv = siteExportEnabled ? [
+  { name: 'SITE_EXPORT_CONTAINER_URL', value: '${siteStorage!.properties.primaryEndpoints.blob}site-pages' }
+  { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+] : []
 
 resource api 'Microsoft.App/containerApps@2025-07-01' = {
   name: apiAppName
@@ -671,7 +709,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: [
+          env: concat([
             { name: 'NODE_ENV', value: 'production' }
             { name: 'WORKER_JOBS', value: 'events' }
             { name: 'WORKER_PORT', value: '3334' }
@@ -686,7 +724,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'MAIL_FROM', value: mailFrom }
             { name: 'SYSTEM_MAIL_PROVIDER', value: systemMailProvider }
             { name: 'RESEND_API_KEY', secretRef: 'resend-api-key' }
-          ]
+          ], siteExportEnv)
           probes: [
             {
               type: 'Liveness'
