@@ -3,6 +3,7 @@ import { withSearchUsageMeter } from './metered-llm';
 import { businessSearchPrompt } from './prompts';
 import {
   GeminiWebSearchProvider,
+  OllamaWebSearchProvider,
   OpenAiWebSearchProvider,
   WebSearchProviderError,
   createWebSearchProvider,
@@ -237,5 +238,85 @@ describe('businessSearchPrompt', () => {
 
   it('omits the hint line when no hint is given', () => {
     expect(businessSearchPrompt({ businessName: 'x' }).user).toBe('שם שהוקלד: x');
+  });
+});
+
+describe('ollama web search', () => {
+  const ollamaConfig = {
+    id: 'ollama' as const,
+    apiKey: 'ollama-key',
+    model: 'gpt-oss:20b',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    chatApiKey: 'ollama',
+  };
+
+  it('resolves the config from OLLAMA_API_KEY and the local base URL', () => {
+    expect(resolveWebSearchConfig({ AI_SEARCH_PROVIDER: 'ollama' })).toBeNull();
+    expect(
+      resolveWebSearchConfig({ AI_SEARCH_PROVIDER: 'ollama', OLLAMA_API_KEY: 'k', AI_MODEL: 'm1' }),
+    ).toEqual({
+      id: 'ollama',
+      apiKey: 'k',
+      model: 'm1',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      chatApiKey: 'ollama',
+    });
+    expect(
+      createWebSearchProvider({ AI_SEARCH_PROVIDER: 'ollama', OLLAMA_API_KEY: 'k' })?.name,
+    ).toBe('ollama');
+  });
+
+  it('searches with the Ollama API, then has the local model answer from the results only', async () => {
+    const webResults = {
+      results: [
+        { title: 'Cafe', url: 'https://cafe.example/', content: 'Cafe in Tel Aviv' },
+        { title: 'Insta', url: 'https://www.instagram.com/cafe/', content: '' },
+      ],
+    };
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const impl = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const body = String(url).includes('web_search')
+        ? webResults
+        : { choices: [{ message: { content: '{"candidates":[]}' } }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+
+    const provider = new OllamaWebSearchProvider(ollamaConfig, impl);
+    const result = await provider.search({
+      ...request,
+      query: 'Cafe Landwer',
+    });
+
+    expect(calls[0].url).toBe('https://ollama.com/api/web_search');
+    expect(new Headers(calls[0].init.headers).get('Authorization')).toBe('Bearer ollama-key');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      query: 'Cafe Landwer',
+      max_results: 5,
+    });
+    expect(calls[1].url).toBe('http://127.0.0.1:11434/v1/chat/completions');
+    const chatBody = JSON.parse(String(calls[1].init.body));
+    expect(chatBody.model).toBe('gpt-oss:20b');
+    expect(chatBody.messages[1].content).toContain('URL: https://cafe.example/');
+    expect(result.text).toBe('{"candidates":[]}');
+    expect(result.citations).toEqual(['https://cafe.example/', 'https://www.instagram.com/cafe/']);
+  });
+
+  it('returns an empty answer without calling the model when nothing is found', async () => {
+    const { impl, calls } = fakeFetch({ results: null });
+    const provider = new OllamaWebSearchProvider(ollamaConfig, impl);
+    const result = await provider.search({ ...request, query: 'nothing' });
+    expect(calls).toHaveLength(1);
+    expect(result).toEqual({ text: '{"candidates":[]}', citations: [] });
+  });
+
+  it('drops results that are not https', async () => {
+    const { impl, calls } = fakeFetch({
+      results: [{ title: 'x', url: 'http://plain.example/', content: '' }],
+    });
+    const provider = new OllamaWebSearchProvider(ollamaConfig, impl);
+    const result = await provider.search({ ...request, query: 'x' });
+    expect(calls).toHaveLength(1);
+    expect(result.citations).toEqual([]);
   });
 });

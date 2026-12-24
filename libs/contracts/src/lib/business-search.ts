@@ -67,6 +67,8 @@ export interface WebSearchRequest {
   system: string;
   user: string;
   timeoutMs: number;
+  /** Short search query, for providers that search through a plain search API. */
+  query?: string;
 }
 
 export interface WebSearchResult {

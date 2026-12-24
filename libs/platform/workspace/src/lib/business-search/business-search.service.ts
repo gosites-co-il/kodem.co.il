@@ -407,7 +407,8 @@ export class BusinessSearchService {
     return async () => {
       await this.deps.meter(workspaceId);
       const prompt = businessSearchPrompt({ businessName: input.query, hint: input.hint });
-      const request = { ...prompt, timeoutMs: PROVIDER_TIMEOUT_MS };
+      const query = input.hint ? `${input.query} ${input.hint}` : input.query;
+      const request = { ...prompt, query, timeoutMs: PROVIDER_TIMEOUT_MS };
       let result: WebSearchResult = await provider.search(request);
       let raw = parseCandidates(result.text);
       // Retry only malformed output; a valid empty answer means "not found".
