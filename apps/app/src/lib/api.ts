@@ -6,6 +6,8 @@ import type {
   AdvanceSetupInput,
   AuthResult,
   GuestSetupResult,
+  AdminBusinessProfile,
+  BillingRecordInput,
   BillingSnapshot,
   BusinessProfile,
   BusinessDetails,
@@ -348,8 +350,28 @@ export const api = {
     });
   },
 
-  adminWorkspaceDetail(id: string) {
-    return request<AdminWorkspaceDetail>(`/admin/workspaces/${id}`);
+  adminBusinessProfile(id: string) {
+    return request<AdminBusinessProfile>(`/admin/workspaces/${id}/profile`);
+  },
+
+  adminCreateBillingRecord(id: string, body: BillingRecordInput) {
+    return request<AdminBusinessProfile>(`/admin/workspaces/${id}/billing`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminUpdateBillingRecord(id: string, recordId: string, body: BillingRecordInput) {
+    return request<AdminBusinessProfile>(`/admin/workspaces/${id}/billing/${recordId}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteBillingRecord(id: string, recordId: string) {
+    return request<AdminBusinessProfile>(`/admin/workspaces/${id}/billing/${recordId}`, {
+      method: 'DELETE',
+    });
   },
 
   adminTransferWorkspaceOwner(id: string, userId: string) {

@@ -31,6 +31,7 @@ model Workspace {
   insights             InsightRecord[]
   recommendations      RecommendationRecord[]
   subscription         Subscription?
+  billingRecords       BillingRecord[]
   invites              WorkspaceInvite[]
   modules              WorkspaceModule[]
   usageEvents          UsageEvent[]
@@ -182,6 +183,28 @@ model Subscription {
   workspace Workspace @relation(fields: [workspaceId], references: [id])
 
   @@index([planId, status])
+}
+
+/// A charge to a workspace and the document issued for it, entered by a
+/// platform admin. Amounts are in agorot, VAT included.
+model BillingRecord {
+  id             String   @id
+  workspaceId    String
+  description    String
+  amount         Int
+  currency       String   @default("ILS")
+  status         String
+  chargedOn      DateTime @db.Date
+  paymentMethod  String?
+  documentType   String?
+  documentNumber String?
+  documentUrl    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, chargedOn])
 }
 
 /// The price list: one row per plan, shared by the API, the app and the

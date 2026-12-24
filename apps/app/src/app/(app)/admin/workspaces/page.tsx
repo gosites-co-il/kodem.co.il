@@ -2,9 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
-  DEFAULT_PRICING_PLANS,
   type AdminUserListItem,
   type AdminWorkspaceListItem,
   type PlanId,
@@ -29,12 +27,8 @@ import {
 } from '@kodem/design-system/components/ui/table';
 import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
-import { useAuth } from '../../../../providers/auth-provider';
-
-/** Plans an admin can assign (Beta included; it is never sold). */
-const PLAN_OPTIONS = DEFAULT_PRICING_PLANS.filter((plan) => plan.active)
-  .sort((a, b) => a.position - b.position)
-  .map((plan) => ({ value: plan.id, label: plan.name }));
+import { PLAN_OPTIONS } from '../../../../components/admin/labels';
+import { useImpersonateWorkspace } from '../../../../components/admin/use-impersonate-workspace';
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'פעיל' },
@@ -72,8 +66,7 @@ const emptyForm = (): WorkspaceForm => ({
 });
 
 export default function AdminWorkspacesPage() {
-  const router = useRouter();
-  const { setSession } = useAuth();
+  const openWorkspace = useImpersonateWorkspace();
   const [rows, setRows] = useState<AdminWorkspaceListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -224,15 +217,7 @@ export default function AdminWorkspacesPage() {
     setError(null);
     setBusy(true);
     try {
-      const result = await api.adminImpersonateWorkspace(row.workspace.id);
-      setSession({
-        user: result.user,
-        workspace: result.workspace,
-        role: result.role,
-        token: result.accessToken ?? result.token,
-        impersonating: true,
-      });
-      router.push(ROUTES.dashboard);
+      await openWorkspace(row.workspace.id);
     } catch (err) {
       setError(isApiError(err) ? err.message : 'הכניסה לסביבה נכשלה');
     } finally {
@@ -399,7 +384,14 @@ export default function AdminWorkspacesPage() {
                     }
                   />
                 </TableCell>
-                <TableCell className="font-medium">{row.workspace.name}</TableCell>
+                <TableCell className="font-medium">
+                  <Link
+                    href={`${ROUTES.adminWorkspaces}/${row.workspace.id}`}
+                    className="underline underline-offset-4"
+                  >
+                    {row.workspace.name}
+                  </Link>
+                </TableCell>
                 <TableCell dir="ltr" className="text-start">
                   {row.workspace.slug}
                 </TableCell>
@@ -443,7 +435,7 @@ export default function AdminWorkspacesPage() {
                       צפייה
                     </Button>
                     <Button type="button" size="sm" variant="outline" asChild>
-                      <Link href={`/admin/workspaces/${row.workspace.id}`}>אנשים</Link>
+                      <Link href={`${ROUTES.adminWorkspaces}/${row.workspace.id}`}>פרופיל</Link>
                     </Button>
                     <Button
                       type="button"

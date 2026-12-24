@@ -28,6 +28,16 @@ The Agent Engine decides the reply. The Agent is what the customer meets.
 
 ---
 
+# Billing Record
+
+One charge to a Workspace, together with the document (invoice, receipt or credit note) issued for it.
+
+A platform admin enters it by hand. It is a record only: it does not collect money or issue a document.
+
+In Hebrew: חיוב.
+
+---
+
 # Handoff
 
 Passing a conversation from the Agent to a person, because the Agent has no grounded answer, the customer asked for a person, or the message is not text.
