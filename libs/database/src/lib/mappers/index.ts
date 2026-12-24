@@ -6,3 +6,4 @@ export * from './user.mapper';
 export * from './member.mapper';
 export * from './oauth.mapper';
 export * from './workspace.mapper';
+export * from './site-crawl.mapper';

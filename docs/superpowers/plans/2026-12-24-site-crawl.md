@@ -315,7 +315,7 @@ export class SiteCrawlRepository {
   getPage(workspaceId: WorkspaceId, pageId: string): Promise<SitePageDetail | null>;
   deletePage(workspaceId: WorkspaceId, pageId: string): Promise<void>;
   pagesUsed(workspaceId: WorkspaceId, since: Date): Promise<number>;   // charged + reserved
-  reserveHostSlot(host: string, minIntervalMs: number): Promise<Date>;
+  reserveHostSlot(host: string, minIntervalMs: number): Promise<number>;   // ms to wait, by the database clock
   reportHost(host: string, result: { kind: 'good' } | { kind: 'slow' } | { kind: 'limited'; retryAfterMs: number }, minIntervalMs: number): Promise<void>;
 }
 ```
@@ -365,8 +365,8 @@ RETURNING "nextAt" - GREATEST("intervalMs", $2) * interval '1 millisecond' AS "s
 - [ ] **Step 2: Create the test database** and run:
 
 ```bash
-docker run -d --name kodem-test-db -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16
-export TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres
+docker run -d --name kodem-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:16-alpine
+export TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/postgres
 DATABASE_URL=$TEST_DATABASE_URL npm run db:migrate:deploy
 CI=true npx nx test database --testFile=site-crawl-repository.spec.ts
 ```
