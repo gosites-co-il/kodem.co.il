@@ -21,6 +21,7 @@ export async function requestExport(
   sourceIds: string[],
 ): Promise<void> {
   for (const sourceId of [...sourceIds].sort()) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- locks rows in sorted order, so two transactions cannot deadlock
     await tx.$executeRaw`
       INSERT INTO "SiteExport" ("sourceId", "workspaceId", "nextTryAt", "updatedAt")
       VALUES (${sourceId}, ${workspaceId}, ${NOW}, ${NOW})

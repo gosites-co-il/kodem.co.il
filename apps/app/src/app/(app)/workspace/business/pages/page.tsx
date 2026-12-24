@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import type { SitePagesView } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
-import { AddExternalDialog } from '../../../../../components/site-pages/add-external-dialog';
 import {
   buildPageTree,
   externalPageNodes,
@@ -12,10 +11,9 @@ import {
   type TreeNode,
   type TreePage,
 } from '../../../../../components/site-pages/build-page-tree';
-import { CrawlDialog } from '../../../../../components/site-pages/crawl-dialog';
 import { CrawlStatus } from '../../../../../components/site-pages/crawl-status';
-import { PageDetails } from '../../../../../components/site-pages/page-details';
 import { PagesBrowser } from '../../../../../components/site-pages/pages-browser';
+import { PagesDialogs, type PagesDialog } from '../../../../../components/site-pages/pages-dialogs';
 import { PagesHeader } from '../../../../../components/site-pages/pages-header';
 import { ScheduleSettings } from '../../../../../components/site-pages/schedule-settings';
 import { useSitePages } from '../../../../../components/site-pages/use-site-pages';
@@ -34,9 +32,9 @@ function toGroups({ sources, pages }: SitePagesView): TreeNode[] {
 }
 
 export default function SitePagesPage() {
-  const { role, workspace } = useAuth();
+  const { role } = useAuth();
   const { view, error, setError, load } = useSitePages();
-  const [dialog, setDialog] = useState<'crawl' | 'external' | null>(null);
+  const [dialog, setDialog] = useState<PagesDialog>(null);
   const [opened, setOpened] = useState<TreePage | null>(null);
   const [busy, setBusy] = useState(false);
   const canEdit = can(role, 'workspace.settings.update');
@@ -53,11 +51,6 @@ export default function SitePagesPage() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function started() {
-    setDialog(null);
-    await load();
   }
 
   return (
@@ -80,18 +73,7 @@ export default function SitePagesPage() {
           onRemove={(sourceId) => void act(() => api.deleteSiteSource(sourceId))}
         />
       ))}
-      {view && groups.length === 0 ? (
-        <div className="space-y-4 rounded-md border p-6">
-          <p className="max-w-[65ch] text-sm leading-6">
-            כאן יופיעו דפי האתר שהמערכת קראה, כדי שתוכלו לראות מה היא יודעת על העסק ולתקן.
-          </p>
-          {canEdit ? (
-            <Button type="button" onClick={() => setDialog('crawl')}>
-              סריקת האתר
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      {view && groups.length === 0 ? <NoPages canEdit={canEdit} onCrawl={() => setDialog('crawl')} /> : null}
       {groups.length ? <PagesBrowser groups={groups} onOpen={setOpened} /> : null}
       {view && groups.length ? (
         <ScheduleSettings
@@ -101,37 +83,30 @@ export default function SitePagesPage() {
           onChange={(sourceId, every) => void act(() => api.setSiteSchedule(sourceId, every))}
         />
       ) : null}
-      {view && dialog === 'crawl' ? (
-        <CrawlDialog
-          open
-          onOpenChange={(open) => (open ? undefined : setDialog(null))}
-          view={view}
-          websiteUrl={workspace?.websiteUrl ?? view.sources.find((source) => source.kind === 'website')?.baseUrl ?? ''}
-          onStarted={() => void started()}
-        />
-      ) : null}
-      {dialog === 'external' ? (
-        <AddExternalDialog
-          open
-          onOpenChange={(open) => {
-            if (open) return;
-            setDialog(null);
-            void load();
-          }}
-          onStarted={() => void started()}
-        />
-      ) : null}
-      {opened ? (
-        <PageDetails
-          page={opened}
-          canEdit={canEdit}
-          onClose={() => setOpened(null)}
-          onDeleted={() => {
-            setOpened(null);
-            void load();
-          }}
-        />
-      ) : null}
+      <PagesDialogs
+        view={view}
+        dialog={dialog}
+        onDialogChange={setDialog}
+        opened={opened}
+        onOpenedChange={setOpened}
+        canEdit={canEdit}
+        onReload={() => void load()}
+      />
     </main>
+  );
+}
+
+function NoPages({ canEdit, onCrawl }: { canEdit: boolean; onCrawl: () => void }) {
+  return (
+    <div className="space-y-4 rounded-md border p-6">
+      <p className="max-w-[65ch] text-sm leading-6">
+        כאן יופיעו דפי האתר שהמערכת קראה, כדי שתוכלו לראות מה היא יודעת על העסק ולתקן.
+      </p>
+      {canEdit ? (
+        <Button type="button" onClick={onCrawl}>
+          סריקת האתר
+        </Button>
+      ) : null}
+    </div>
   );
 }

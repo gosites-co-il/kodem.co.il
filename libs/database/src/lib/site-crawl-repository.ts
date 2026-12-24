@@ -619,6 +619,7 @@ export class SiteCrawlRepository {
       await tx.siteCrawlPage.deleteMany({ where: { ...inSource(result.discard), status: 'staged' } });
       for (const change of ['new', 'changed'] as const) {
         const ids = result.activate.filter((page) => page.change === change).map((page) => page.id);
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one transaction, one connection
         await tx.siteCrawlPage.updateMany({
           where: { ...inSource(ids), crawlId, status: 'staged' },
           data: { status: 'active', change },
@@ -991,6 +992,7 @@ async function removeUnread(tx: Tx, workspaceId: WorkspaceId): Promise<void> {
     select: { id: true },
   });
   for (const { id } of unread) {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one transaction, one connection
     await tx.siteSource.delete({ where: { id } });
     await saveEvent(tx, workspaceId, 'setup.site_source.deleted', { sourceId: id });
   }
@@ -1055,6 +1057,7 @@ async function charge(tx: Tx, crawl: CrawlRow): Promise<CrawlRow> {
   const workspaceId = crawl.workspaceId as WorkspaceId;
   const where = { workspaceId, crawlId: crawl.id };
   const saved = await tx.siteCrawlPage.count({ where: { ...where, status: 'staged' } });
+  // react-doctor-disable-next-line react-doctor/server-sequential-independent-await -- one transaction, one connection
   const queue = await tx.siteCrawlUrl.findMany({ where, orderBy: { id: 'asc' } });
   const failures = queue
     .filter((row) => row.kind !== 'gone_check' && row.status === 'failed')

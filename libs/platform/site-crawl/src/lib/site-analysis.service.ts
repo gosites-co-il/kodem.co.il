@@ -118,6 +118,7 @@ export class SiteAnalysisService {
         continue;
       }
       try {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- each batch first checks the deadline, shutdown and the AI limit
         const facts = await readPageKnowledge(batch, llm);
         if (!facts) {
           unread += batch.length;

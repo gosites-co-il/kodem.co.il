@@ -36,7 +36,7 @@ export function CrawlDialog({
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   /** Kept until the server answers, so a lost answer cannot start a second crawl. */
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const idempotencyKey = useRef<string | null>(null);
 
   /** One request at a time, whatever is clicked. */
   async function run(work: () => Promise<void>, fallback: string) {
@@ -64,18 +64,19 @@ export function CrawlDialog({
 
   function start({ source }: SiteDiscoveryView, urls: string[]) {
     void run(async () => {
+      idempotencyKey.current ??= crypto.randomUUID();
       try {
         await api.startSiteCrawl({
           sourceId: source.id,
           urls,
           mode,
-          idempotencyKey,
+          idempotencyKey: idempotencyKey.current,
         });
       } catch (err) {
-        if (isApiError(err) && err.status < 500) setIdempotencyKey(crypto.randomUUID());
+        if (isApiError(err) && err.status < 500) idempotencyKey.current = null;
         throw err;
       }
-      setIdempotencyKey(crypto.randomUUID());
+      idempotencyKey.current = null;
       onStarted();
     }, 'הסריקה לא התחילה. נסו שוב.');
   }

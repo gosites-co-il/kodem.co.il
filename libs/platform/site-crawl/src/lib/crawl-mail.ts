@@ -97,6 +97,7 @@ export class CrawlMailer {
 
     for (const to of await this.members.listEmails(workspaceId)) {
       if (to.endsWith('@guest.kodem.local')) continue;
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- a background job that keeps the load low
       if (await this.outbox.wasQueued(workspaceId, to, event.id)) continue;
       try {
         await this.notifications.notify({
