@@ -3,6 +3,8 @@ export * from './lib/env';
 export * from './lib/repositories';
 export * from './lib/platform-repositories';
 export * from './lib/admin-repository';
+export * from './lib/admin-business-profile-repository';
+export * from './lib/billing-record-repository';
 export * from './lib/saas-repositories';
 export * from './lib/output-repositories';
 export * from './lib/crm-repositories';

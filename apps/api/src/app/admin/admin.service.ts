@@ -27,6 +27,7 @@ import {
   WorkspaceInviteRepository,
   WorkspaceRepository,
 } from '@kodem/database';
+import { AuditService } from '@kodem/platform/audit';
 import { isPlatformSuperAdminEmail } from '@kodem/platform/auth';
 import { defaultPlanCatalog, isAssignablePlan, SubscriptionService } from '@kodem/platform/subscription';
 import { WorkspaceModuleService, WorkspaceService } from '@kodem/platform/workspace';
@@ -47,6 +48,7 @@ export class AdminService {
   private readonly inviteRepo = new WorkspaceInviteRepository();
   private readonly workspaceService = new WorkspaceService();
   private readonly subscriptions = new SubscriptionService();
+  private readonly audit = new AuditService();
   private readonly modules = new WorkspaceModuleService();
 
   async listWorkspaces(): Promise<{ workspaces: AdminWorkspaceListItem[] }> {
@@ -225,12 +227,21 @@ export class AdminService {
   async setWorkspacePlan(
     id: WorkspaceId,
     planId: PlanId,
+    actorId: UserId,
   ): Promise<AdminWorkspaceListItem> {
     const existing = await this.workspaceRepo.findById(id);
     if (!existing) throw new Error('הסביבה לא נמצאה');
     if (!(await isAssignablePlan(defaultPlanCatalog(), planId))) throw new Error('תוכנית לא תקינה');
-    await this.subscriptions.setPlan(id, normalizePlanId(planId));
+    const previous = await this.subscriptions.getByWorkspace(id);
+    const next = normalizePlanId(planId);
+    await this.subscriptions.setPlan(id, next);
     await this.modules.syncToEntitlements(id);
+    await this.audit.record({
+      workspaceId: id,
+      actorId,
+      action: 'subscription.plan_changed',
+      metadata: { from: previous?.planId ?? null, to: next },
+    });
     return this.workspaceItem(id);
   }
 

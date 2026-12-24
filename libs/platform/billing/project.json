@@ -4,5 +4,13 @@
   "sourceRoot": "libs/platform/billing/src",
   "projectType": "library",
   "tags": ["scope:platform", "type:feature"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/platform/billing"],
+      "options": {
+        "jestConfig": "libs/platform/billing/jest.config.cts"
+      }
+    }
+  }
 }

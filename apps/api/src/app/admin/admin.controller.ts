@@ -114,11 +114,15 @@ export class AdminController {
   }
 
   @Patch('workspaces/:id/plan')
-  setPlan(@Param('id') id: string, @Body() body: { planId?: PlanId }) {
+  setPlan(
+    @CurrentContext() context: PlatformContext,
+    @Param('id') id: string,
+    @Body() body: { planId?: PlanId },
+  ) {
     if (!body.planId) {
       throw new BadRequestException('חסרה תוכנית');
     }
-    return this.run(() => this.admin.setWorkspacePlan(id as WorkspaceId, body.planId!));
+    return this.run(() => this.admin.setWorkspacePlan(id as WorkspaceId, body.planId!, context.user.id));
   }
 
   @Patch('workspaces/:id/members/:userId')
