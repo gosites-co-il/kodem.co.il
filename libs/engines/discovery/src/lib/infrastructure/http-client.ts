@@ -1,3 +1,7 @@
+import { safeFetch } from './safe-fetch';
+
+const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+
 const FETCH_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -32,37 +36,13 @@ async function fetchTextOnce(
   url: string,
   timeoutMs: number,
 ): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      headers: FETCH_HEADERS,
-      signal: controller.signal,
-      redirect: 'follow',
-    });
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const contentType = response.headers.get('content-type') ?? '';
-    if (
-      !contentType.includes('text/html') &&
-      !contentType.includes('application/xhtml') &&
-      !contentType.includes('application/xml') &&
-      !contentType.includes('text/xml') &&
-      !contentType.includes('text/plain')
-    ) {
-      return null;
-    }
-
-    return await response.text();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const result = await safeFetch(url, {
+    timeoutMs,
+    maxBytes: MAX_PAGE_BYTES,
+    allowHttp: true,
+    headers: FETCH_HEADERS,
+  });
+  return result.ok && result.status >= 200 && result.status < 300 ? result.body : null;
 }
 
 export async function fetchText(

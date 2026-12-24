@@ -31,6 +31,7 @@ import {
   WorkspaceModuleRepository,
   WorkspaceRepository,
 } from '@kodem/database';
+import { safeFetch } from '@kodem/engines/discovery';
 import { EVENT_TYPES, KodemEventBus } from '@kodem/events';
 import { createWebSearchProvider } from '@kodem/platform/ai';
 import { UsageService } from '@kodem/platform/usage';
@@ -894,23 +895,18 @@ export class WorkspaceSetupService {
     }
 
     for (const url of candidates) {
-      try {
-        const res = await fetch(url, {
-          method: 'GET',
-          redirect: 'follow',
-          signal: AbortSignal.timeout(4500),
-          headers: {
-            Accept: 'text/html,application/xhtml+xml',
-            'User-Agent': 'KodemSetupBot/1.0 (+https://kodem.co.il)',
-          },
-        });
-        if (!res.ok) continue;
-        const html = await res.text();
-        const name = cleanPeekedBusinessName(html);
-        if (name) return name;
-      } catch {
-        // try next candidate
-      }
+      const page = await safeFetch(url, {
+        timeoutMs: 4500,
+        maxBytes: 2 * 1024 * 1024,
+        allowHttp: true,
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'User-Agent': 'KodemSetupBot/1.0 (+https://kodem.co.il)',
+        },
+      });
+      if (!page.ok || page.status < 200 || page.status >= 300) continue;
+      const name = cleanPeekedBusinessName(page.body);
+      if (name) return name;
     }
 
     return null;

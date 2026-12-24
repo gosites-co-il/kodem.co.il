@@ -7,7 +7,7 @@ export class InstagramProvider extends SocialPageProvider {
   readonly priority = 80;
   readonly factSource = 'instagram' as const;
 
-  protected extractPlatformFacts(
+  protected override extractPlatformFacts(
     _html: string,
     og: Record<string, string>,
     meta: Record<string, string>,

@@ -7,7 +7,7 @@ export class FacebookProvider extends SocialPageProvider {
   readonly priority = 90;
   readonly factSource = 'facebook' as const;
 
-  protected extractPlatformFacts(
+  protected override extractPlatformFacts(
     html: string,
     og: Record<string, string>,
     meta: Record<string, string>,

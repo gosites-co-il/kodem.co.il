@@ -7,7 +7,7 @@ export class LinkedInProvider extends SocialPageProvider {
   readonly priority = 70;
   readonly factSource = 'linkedin' as const;
 
-  protected extractPlatformFacts(
+  protected override extractPlatformFacts(
     _html: string,
     og: Record<string, string>,
     _meta: Record<string, string>,
