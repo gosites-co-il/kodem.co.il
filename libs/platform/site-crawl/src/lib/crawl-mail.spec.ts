@@ -52,6 +52,19 @@ describe('CrawlMailer', () => {
     },
   );
 
+  it('stays quiet after a scheduled crawl that found nothing new', async () => {
+    const scheduled = (counts: object): KodemEvent => {
+      const completed = event(EVENT_TYPES.SITE_CRAWL_COMPLETED);
+      return { ...completed, payload: { crawlId: 'c', scheduled: true, added: 0, changed: 0, unchanged: 9, absent: 0, failed: 0, ...counts } };
+    };
+    const quiet = setup();
+    await quiet.mailer.notify(scheduled({}));
+    expect(quiet.sent).toEqual([]);
+    const news = setup();
+    await news.mailer.notify(scheduled({ changed: 1 }));
+    expect(news.sent).toHaveLength(2);
+  });
+
   it('says what happened, without any address or text of the site', async () => {
     const { mailer, sent } = setup();
     await mailer.notify(event(EVENT_TYPES.SITE_CRAWL_COMPLETED));

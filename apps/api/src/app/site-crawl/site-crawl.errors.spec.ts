@@ -19,7 +19,7 @@ describe('toHttpError', () => {
     [new SiteRightsNotConfirmedError(), 400, 'צריך לאשר שהתוכן שלכם או שיש לכם רשות להשתמש בו'],
     [new TooManyPagesError(30), 400, 'אפשר לסרוק עד 30 דפים בכל פעם בתוכנית שלכם'],
     [new SiteSourceLimitError(), 400, 'אפשר להוסיף עד 5 דפים חיצוניים'],
-    [new SiteCrawlModeNotAllowedError(), 403, 'הוספה למידע הקיים זמינה בתוכניות בתשלום'],
+    [new SiteCrawlModeNotAllowedError(), 403, 'הוספה למידע הקיים וסריקה אוטומטית זמינות בתוכניות בתשלום'],
     [new SiteQuotaExceededError(30, 12, 20), 403, 'נשארו לכם 18 דפים לסריקה החודש, ובחרתם 20'],
     [new SiteQuotaExceededError(30, 40, 20), 403, 'נשארו לכם 0 דפים לסריקה החודש, ובחרתם 20'],
     [new SiteCrawlNotFoundError(), 404, 'הסריקה לא נמצאה'],

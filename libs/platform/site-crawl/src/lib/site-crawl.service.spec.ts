@@ -21,12 +21,14 @@ function setup(options: { planId?: string; kind?: 'website' | 'external_page'; e
   };
   const createCrawl = jest.fn(async (input: Parameters<SiteCrawlRepository['createCrawl']>[0]) => ({ id: 'c', ...input }));
   const upsertSource = jest.fn(async (input: Parameters<SiteCrawlRepository['upsertSource']>[0]) => ({ ...source, ...input }));
+  const setSchedule = jest.fn(async () => undefined);
   const repo = {
     createCrawl, upsertSource,
     getSource: async () => source,
     excludedUrls: async () => options.excluded ?? [],
     listPages: async () => ({ sources: [source], pages: [] }),
     pagesUsed: async () => 7,
+    setSchedule,
   } as unknown as SiteCrawlRepository;
   const service = new SiteCrawlService({
     repo,
@@ -39,7 +41,7 @@ function setup(options: { planId?: string; kind?: 'website' | 'external_page'; e
   });
   const start = (urls: string[], mode: 'replace' | 'merge' = 'replace') =>
     service.start(WS, USER, { sourceId: 'src', urls, mode, idempotencyKey: 'key' });
-  return { service, start, createCrawl, upsertSource };
+  return { service, start, createCrawl, upsertSource, setSchedule };
 }
 const pages = (count: number) => Array.from({ length: count }, (_, i) => `${HOME}p${i}`);
 
@@ -102,6 +104,16 @@ describe('SiteCrawlService sources', () => {
     expect(upsertSource).toHaveBeenCalledWith({
       workspaceId: WS, kind: 'external_page', baseUrl: 'https://landing.co.il/a', host: 'landing.co.il',
     });
+  });
+
+  it('sets a schedule on paid plans, and lets everyone turn it off', async () => {
+    const paid = setup();
+    await paid.service.setSchedule(WS, 'src', 'weekly');
+    expect(paid.setSchedule).toHaveBeenCalledWith(WS, 'src', 'weekly', expect.any(Date));
+    const free = setup({ planId: 'free' });
+    await expect(free.service.setSchedule(WS, 'src', 'weekly')).rejects.toBeInstanceOf(SiteCrawlModeNotAllowedError);
+    await free.service.setSchedule(WS, 'src', 'off');
+    expect(free.setSchedule).toHaveBeenCalledWith(WS, 'src', 'off', null);
   });
 
   it('tells the screen what the plan allows', async () => {

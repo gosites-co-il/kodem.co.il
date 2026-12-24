@@ -21,6 +21,7 @@ import { CrawlDialog } from '../../../../../components/site-pages/crawl-dialog';
 import { CrawlStatus } from '../../../../../components/site-pages/crawl-status';
 import { PageDetails } from '../../../../../components/site-pages/page-details';
 import { PageTree } from '../../../../../components/site-pages/page-tree';
+import { ScheduleSettings } from '../../../../../components/site-pages/schedule-settings';
 import { useSitePages } from '../../../../../components/site-pages/use-site-pages';
 import { api, isApiError } from '../../../../../lib/api';
 import { can } from '../../../../../lib/auth/permissions';
@@ -81,10 +82,10 @@ export default function SitePagesPage() {
     ] as const;
   }, [groups]);
 
-  async function act(action: (crawlId: string) => Promise<unknown>, crawlId: string) {
+  async function act(action: () => Promise<unknown>) {
     setBusy(true);
     try {
-      await action(crawlId);
+      await action();
       await load();
     } catch (err) {
       await load();
@@ -139,8 +140,8 @@ export default function SitePagesPage() {
           source={source}
           canEdit={canEdit}
           busy={busy}
-          onCancel={(crawlId) => void act(api.cancelSiteCrawl, crawlId)}
-          onPublish={(crawlId) => void act(api.publishSiteCrawl, crawlId)}
+          onCancel={(crawlId) => void act(() => api.cancelSiteCrawl(crawlId))}
+          onPublish={(crawlId) => void act(() => api.publishSiteCrawl(crawlId))}
         />
       ))}
       {view && groups.length === 0 ? (
@@ -187,6 +188,14 @@ export default function SitePagesPage() {
             <p className="text-sm text-muted-foreground">אין דפים שמתאימים לחיפוש.</p>
           )}
         </>
+      ) : null}
+      {view && groups.length ? (
+        <ScheduleSettings
+          sources={view.sources}
+          available={view.canMerge}
+          disabled={!canEdit || busy}
+          onChange={(sourceId, every) => void act(() => api.setSiteSchedule(sourceId, every))}
+        />
       ) : null}
       {view && dialog === 'crawl' ? (
         <CrawlDialog

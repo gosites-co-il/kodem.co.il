@@ -471,4 +471,72 @@ const replaceAll = (state: PublishState): PublishPlan => {
     expect(await outbox.wasQueued(ws, 'a@x.co', 'evt_2')).toBe(false);
     expect(await outbox.wasQueued(await newWorkspace(), 'a@x.co', 'evt_1')).toBe(false);
   });
+
+  describe('the schedule', () => {
+    const at = new Date('2026-12-24T10:00:00Z');
+    const lease = new Date('2026-12-24T10:15:00Z');
+    const monthly = { every: 'monthly' as const, next: new Date('2027-01-24T10:00:00Z') };
+    beforeEach(() => db.siteSource.updateMany({ data: { nextCrawlAt: null } }));
+
+    it('gives a due source to one instance', async () => {
+      const { id } = await source();
+      const due = new Date('2026-12-24T09:00:00Z');
+      await repo.setSchedule(ws, id, 'weekly', due);
+      const claims = await Promise.all([repo.claimDueSource(at, lease), repo.claimDueSource(at, lease)]);
+      expect(claims.filter(Boolean)).toEqual([{ workspaceId: ws, sourceId: id, baseUrl: BASE, kind: 'website', every: 'weekly', due }]);
+      expect((await repo.getSource(ws, id)).nextCrawlAt).toBe(lease.toISOString());
+    });
+
+    it('keeps what the owner chose while the crawl was being started', async () => {
+      const { id } = await source();
+      await repo.setSchedule(ws, id, 'weekly', at);
+      const claimed = await repo.claimDueSource(at, lease);
+      if (!claimed) throw new Error('not claimed');
+      await repo.moveSchedule(claimed, monthly.next);
+      expect((await repo.getSource(ws, id)).nextCrawlAt).toBe(monthly.next.toISOString());
+      await repo.setSchedule(ws, id, 'off', null);
+      await repo.moveSchedule(claimed, monthly.next);
+      expect(await repo.getSource(ws, id)).toMatchObject({ every: 'off', nextCrawlAt: null });
+    });
+
+    it('leaves alone what is off or not due', async () => {
+      const { id } = await source();
+      await repo.setSchedule(ws, id, 'weekly', lease);
+      expect(await repo.claimDueSource(at, lease)).toBeNull();
+      await repo.setSchedule(ws, id, 'off', null);
+      expect(await repo.claimDueSource(at, lease)).toBeNull();
+    });
+
+    it('belongs to its workspace', async () => {
+      const { id } = await source();
+      await expect(repo.setSchedule(await newWorkspace(), id, 'off', null)).rejects.toBeInstanceOf(SiteCrawlNotFoundError);
+    });
+
+    it('never replaces a crawl that waits for the owner', async () => {
+      const { id } = await source();
+      const view = await start(id, urls(1));
+      await prepare();
+      await drain((job) => ({ page: collected(job.url) }));
+      await repo.awaitApproval(await finish());
+      const scheduled = { workspaceId: ws, sourceId: id, requestedBy: null, mode: 'merge' as const, urls: urls(1), scanners: 1, idempotencyKey: 's', quota: { limit: null, since } };
+      await expect(repo.createCrawl(scheduled)).rejects.toBeInstanceOf(SiteCrawlActiveError);
+      expect((await repo.getCrawl(ws, view.id)).status).toBe('awaiting_approval');
+    });
+
+    it('starts with the first published crawl, and never overrides the owner', async () => {
+      const { id } = await source();
+      const publish = async () => {
+        const view = await start(id, urls(1));
+        await prepare();
+        await drain((job) => ({ page: collected(job.url) }));
+        await finish();
+        await repo.publish(ws, view.id, 'running', replaceAll, monthly);
+      };
+      await publish();
+      expect(await repo.getSource(ws, id)).toMatchObject({ every: 'monthly', nextCrawlAt: monthly.next.toISOString() });
+      await repo.setSchedule(ws, id, 'off', null);
+      await publish();
+      expect(await repo.getSource(ws, id)).toMatchObject({ every: 'off', nextCrawlAt: null });
+    });
+  });
 });

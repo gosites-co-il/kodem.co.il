@@ -35,7 +35,7 @@ export function toHttpError(error: unknown): HttpException | null {
     return new BadRequestException(`אפשר להוסיף עד ${SITE_CRAWL_LIMITS.maxExternalSources} דפים חיצוניים`);
   }
   if (error instanceof SiteCrawlModeNotAllowedError) {
-    return new ForbiddenException('הוספה למידע הקיים זמינה בתוכניות בתשלום');
+    return new ForbiddenException('הוספה למידע הקיים וסריקה אוטומטית זמינות בתוכניות בתשלום');
   }
   if (error instanceof SiteQuotaExceededError) {
     const left = Math.max(0, error.limit - error.used);

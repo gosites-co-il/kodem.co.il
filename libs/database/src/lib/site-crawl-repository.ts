@@ -6,6 +6,7 @@ import {
   type PublishPlan,
   type PublishState,
   type SiteCrawlErrorCode,
+  type SiteCrawlEvery,
   type SiteCrawlMode,
   type SiteCrawlView,
   type SiteFailureReason,
@@ -108,6 +109,21 @@ export interface SettledCrawl {
   hasActivePages: boolean;
 }
 
+/** A source whose scheduled crawl is due. */
+export interface DueSource {
+  workspaceId: WorkspaceId;
+  sourceId: string;
+  baseUrl: string;
+  kind: SiteSourceKind;
+  every: SiteCrawlEvery;
+  due: Date;
+}
+
+export interface FirstSchedule {
+  every: SiteCrawlEvery;
+  next: Date;
+}
+
 export type HostReport = { kind: 'good' } | { kind: 'slow' } | { kind: 'limited'; retryAfterMs: number };
 
 type Tx = Prisma.TransactionClient;
@@ -168,6 +184,44 @@ export class SiteCrawlRepository {
     return toStringList(row.excludedUrls);
   }
 
+  async setSchedule(
+    workspaceId: WorkspaceId,
+    sourceId: string,
+    every: SiteCrawlEvery,
+    next: Date | null,
+  ): Promise<void> {
+    const { count } = await this.db.siteSource.updateMany({
+      where: { id: sourceId, workspaceId },
+      data: { every, nextCrawlAt: next },
+    });
+    if (count === 0) throw new SiteCrawlNotFoundError();
+  }
+
+  /** Takes a source whose time came, and hides it from other instances until `lease`. */
+  async claimDueSource(now: Date, lease: Date): Promise<DueSource | null> {
+    return this.db.$transaction(async (tx) => {
+      const [found] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "SiteSource" WHERE "nextCrawlAt" <= ${now} AND "every" <> 'off'
+        ORDER BY "nextCrawlAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
+      if (!found) return null;
+      const row = await tx.siteSource.findUniqueOrThrow({ where: { id: found.id } });
+      await tx.siteSource.update({ where: { id: row.id }, data: { nextCrawlAt: lease } });
+      return {
+        workspaceId: row.workspaceId as WorkspaceId,
+        sourceId: row.id,
+        baseUrl: row.baseUrl,
+        kind: row.kind as SiteSourceKind,
+        every: row.every as SiteCrawlEvery,
+        due: row.nextCrawlAt ?? now,
+      };
+    }, TX);
+  }
+
+  /** The next round of a claimed source, unless the owner changed its schedule meanwhile. */
+  async moveSchedule({ workspaceId, sourceId, every }: DueSource, next: Date): Promise<void> {
+    await this.db.siteSource.updateMany({ where: { id: sourceId, workspaceId, every }, data: { nextCrawlAt: next } });
+  }
+
   async createCrawl(input: {
     workspaceId: WorkspaceId;
     sourceId: string;
@@ -193,7 +247,8 @@ export class SiteCrawlRepository {
       const open = await tx.siteCrawl.findFirst({
         where: { workspaceId, sourceId, status: { in: ['pending', 'running', 'awaiting_approval'] } },
       });
-      if (open && open.status !== 'awaiting_approval') throw new SiteCrawlActiveError();
+      // A scheduled crawl never replaces one that waits for the owner's decision.
+      if (open && (open.status !== 'awaiting_approval' || input.requestedBy === null)) throw new SiteCrawlActiveError();
 
       const used = await pagesUsed(tx, workspaceId, quota.since);
       if (quota.limit !== null && used + urls.length > quota.limit) {
@@ -241,7 +296,7 @@ export class SiteCrawlRepository {
     );
   }
 
-  async activeUrls(job: CrawlJob): Promise<string[]> {
+  async activeUrls(job: Pick<CrawlJob, 'workspaceId' | 'sourceId'>): Promise<string[]> {
     const rows = await this.db.siteCrawlPage.findMany({
       where: { workspaceId: job.workspaceId, sourceId: job.sourceId, status: 'active' },
       select: { url: true },
@@ -460,6 +515,8 @@ export class SiteCrawlRepository {
     crawlId: string,
     from: 'running' | 'awaiting_approval',
     plan: (state: PublishState) => PublishPlan,
+    /** Set with the first published crawl of a source. */
+    firstSchedule: FirstSchedule | null = null,
   ): Promise<void> {
     await this.db.$transaction(async (tx) => {
       await lockWorkspace(tx, workspaceId);
@@ -516,11 +573,18 @@ export class SiteCrawlRepository {
             WHERE "workspaceId" = ${workspaceId} AND "sourceId" = ${sourceId} AND "status" = 'superseded') versions
           WHERE age > ${SITE_CRAWL_LIMITS.keptVersions})`;
 
+      if (firstSchedule && !(await tx.siteCrawl.findFirst({ where: { workspaceId, sourceId, status: 'done' } }))) {
+        await tx.siteSource.updateMany({
+          where: { id: sourceId, workspaceId, every: 'off' },
+          data: { every: firstSchedule.every, nextCrawlAt: firstSchedule.next },
+        });
+      }
       await tx.siteCrawl.update({ where: { id: crawlId }, data: { status: 'done', finishedAt: new Date() } });
       await saveEvent(tx, workspaceId, 'setup.site_crawl.completed', {
         crawlId,
         sourceId,
         mode: crawl.mode,
+        scheduled: crawl.requestedBy === null,
         ...result.counts,
         failed: crawl.failedCount,
       });

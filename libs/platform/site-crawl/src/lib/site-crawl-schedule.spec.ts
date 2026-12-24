@@ -1,0 +1,135 @@
+import type { SiteCrawlEvery, WorkspaceId } from '@kodem/contracts';
+import { SiteCrawlActiveError, SiteQuotaExceededError, type DueSource, type SiteCrawlRepository } from '@kodem/database';
+import { SiteCrawlScheduler, nextCrawlAt, scheduledUrls } from './site-crawl-schedule';
+
+const HOME = 'https://site.co.il/';
+const now = new Date('2026-12-24T10:00:00Z');
+const signal = new AbortController().signal;
+
+describe('nextCrawlAt', () => {
+  it.each<[SiteCrawlEvery, string, string | null]>([
+    ['weekly', '2026-12-28T08:00:00Z', '2027-01-04T08:00:00.000Z'],
+    ['monthly', '2027-01-15T08:00:00Z', '2027-02-15T08:00:00.000Z'],
+    ['monthly', '2027-01-31T08:00:00Z', '2027-02-28T08:00:00.000Z'],
+    ['monthly', '2028-01-31T08:00:00Z', '2028-02-29T08:00:00.000Z'],
+    ['off', '2027-01-31T08:00:00Z', null],
+  ])('%s after %s', (every, from, next) => {
+    expect(nextCrawlAt(every, new Date(from))?.toISOString() ?? null).toBe(next);
+  });
+});
+
+describe('scheduledUrls', () => {
+  const input = { active: [`${HOME}blog/1`, `${HOME}services`], discovered: [], excluded: [], remaining: 100, maxPages: 100 };
+
+  it('takes business pages first when the quota is short', () => {
+    expect(scheduledUrls({ ...input, remaining: 1 })).toEqual([`${HOME}services`]);
+    expect(scheduledUrls({ ...input, maxPages: 1 })).toEqual([`${HOME}services`]);
+    expect(scheduledUrls({ ...input, remaining: 0 })).toEqual([]);
+  });
+
+  it('adds new business pages only, and never one the owner deleted', () => {
+    const discovered = [`${HOME}services`, `${HOME}contact`, `${HOME}blog/2`, `${HOME}about`];
+    expect(scheduledUrls({ ...input, discovered, excluded: [`${HOME}about`] }).sort()).toEqual(
+      [`${HOME}blog/1`, `${HOME}contact`, `${HOME}services`],
+    );
+  });
+});
+
+function setup(options: {
+  due?: Partial<DueSource> | null; planId?: string; active?: string[]; used?: number; limit?: number | null;
+  createCrawl?: () => Promise<unknown>; discover?: () => Promise<{ urls: { url: string }[]; complete: boolean }>;
+} = {}) {
+  const due: DueSource | null = options.due === null ? null : {
+    workspaceId: 'ws' as WorkspaceId, sourceId: 'src', baseUrl: HOME, kind: 'website', every: 'monthly', due: new Date('2026-12-24T09:00:00Z'), ...options.due,
+  };
+  const createCrawl = jest.fn(options.createCrawl ?? (async () => ({})));
+  const moveSchedule = jest.fn(async () => undefined);
+  const discover = jest.fn(options.discover ?? (async () => ({ urls: [{ url: `${HOME}contact` }], complete: true })));
+  const scheduler = new SiteCrawlScheduler({
+    repo: {
+      claimDueSource: async () => due, moveSchedule, createCrawl,
+      activeUrls: async () => options.active ?? [`${HOME}services`],
+      excludedUrls: async () => [], pagesUsed: async () => options.used ?? 0,
+    } as unknown as SiteCrawlRepository,
+    entitlements: {
+      resolve: async () => ({ planId: options.planId ?? 'starter' }),
+      getLimit: async () => (options.limit === undefined ? 200 : options.limit),
+    },
+    usage: { period: async () => ({ start: new Date('2026-12-05'), end: new Date('2027-01-05') }) },
+    discover,
+  });
+  return { run: () => scheduler.run(signal, now), createCrawl, moveSchedule, discover };
+}
+const nextMonth = new Date('2027-01-24T10:00:00Z');
+
+describe('SiteCrawlScheduler', () => {
+  it('adds to what is known, once per due time, and plans the next round', async () => {
+    const t = setup();
+    expect(await t.run()).toBe(true);
+    expect(t.createCrawl).toHaveBeenCalledWith({
+      workspaceId: 'ws', sourceId: 'src', requestedBy: null, mode: 'merge', scanners: 2,
+      urls: [`${HOME}services`, `${HOME}contact`], idempotencyKey: 'scheduled:src:2026-12-24T09:00:00.000Z',
+      quota: { limit: 200, since: new Date('2026-12-05') },
+    });
+    expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), nextMonth);
+  });
+
+  it('does nothing when nothing is due', async () => {
+    const t = setup({ due: null });
+    expect(await t.run()).toBe(false);
+    expect(t.moveSchedule).not.toHaveBeenCalled();
+  });
+
+  it('skips a workspace on Free, and keeps its choice', async () => {
+    const t = setup({ planId: 'free' });
+    await t.run();
+    expect(t.createCrawl).not.toHaveBeenCalled();
+    expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), nextMonth);
+  });
+
+  it('skips this round when a crawl is open', async () => {
+    const t = setup({ createCrawl: async () => Promise.reject(new SiteCrawlActiveError()) });
+    await t.run();
+    expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), nextMonth);
+  });
+
+  it('waits for the next period when the quota is used up', async () => {
+    const full = setup({ used: 200 });
+    await full.run();
+    expect(full.discover).not.toHaveBeenCalled();
+    expect(full.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), new Date('2027-01-05'));
+    const taken = setup({ createCrawl: async () => Promise.reject(new SiteQuotaExceededError(200, 199, 2)) });
+    await taken.run();
+    expect(taken.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), new Date('2027-01-05'));
+  });
+
+  it('reads an external page again without looking around', async () => {
+    const t = setup({ due: { kind: 'external_page', baseUrl: `${HOME}landing` }, active: [`${HOME}landing`] });
+    await t.run();
+    expect(t.discover).not.toHaveBeenCalled();
+    expect(t.createCrawl).toHaveBeenCalledWith(expect.objectContaining({ urls: [`${HOME}landing`] }));
+  });
+
+  it('starts nothing when no page is left', async () => {
+    const t = setup({ due: { kind: 'external_page' }, active: [] });
+    await t.run();
+    expect(t.createCrawl).not.toHaveBeenCalled();
+    expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), nextMonth);
+  });
+
+  it('leaves the source to be tried again after an unexpected error', async () => {
+    const t = setup({ createCrawl: async () => Promise.reject(new Error('database is away')) });
+    await expect(t.run()).rejects.toThrow('database is away');
+    expect(t.moveSchedule).not.toHaveBeenCalled();
+  });
+
+  it('proposes monthly for a first crawl on a paid plan only', async () => {
+    const first = (planId: string) =>
+      new SiteCrawlScheduler({
+        repo: {} as SiteCrawlRepository, usage: {} as never, discover: jest.fn(),
+        entitlements: { resolve: async () => ({ planId }), getLimit: async () => null },
+      }).firstSchedule('ws' as WorkspaceId, now);
+    expect(await first('starter')).toEqual({ every: 'monthly', next: nextMonth });
+    expect(await first('free')).toBeNull();
+  });
+});

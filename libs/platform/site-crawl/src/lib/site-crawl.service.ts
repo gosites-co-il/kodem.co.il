@@ -1,5 +1,6 @@
 import {
   siteCrawlPlan,
+  type SiteCrawlEvery,
   type SiteCrawlMode,
   type SiteCrawlView,
   type SiteDiscoveryView,
@@ -21,6 +22,7 @@ import {
   TooManyPagesError,
 } from './errors';
 import { discoverPages, type DiscoveryResult } from './site-discovery';
+import { firstSchedule, nextCrawlAt } from './site-crawl-schedule';
 import { SiteFetcher } from './site-fetcher';
 
 const DISCOVERY_TIMEOUT_MS = 30_000;
@@ -96,6 +98,16 @@ export class SiteCrawlService {
     });
   }
 
+  /** Paid plans only; anyone can turn it off. */
+  async setSchedule(workspaceId: WorkspaceId, sourceId: string, every: SiteCrawlEvery): Promise<SiteSourceView> {
+    if (every !== 'off') {
+      const { planId } = await this.entitlements.resolve(workspaceId);
+      if (!siteCrawlPlan(planId).scheduled) throw new SiteCrawlModeNotAllowedError();
+    }
+    await this.repo.setSchedule(workspaceId, sourceId, every, nextCrawlAt(every, new Date()));
+    return this.repo.getSource(workspaceId, sourceId);
+  }
+
   async start(
     workspaceId: WorkspaceId,
     userId: UserId,
@@ -130,7 +142,8 @@ export class SiteCrawlService {
 
   /** Uses the pages of a crawl that waits because many of its pages failed. */
   async approve(workspaceId: WorkspaceId, crawlId: string): Promise<SiteCrawlView> {
-    await this.repo.publish(workspaceId, crawlId, 'awaiting_approval', planPublish);
+    const schedule = await firstSchedule(this.entitlements, workspaceId, new Date());
+    await this.repo.publish(workspaceId, crawlId, 'awaiting_approval', planPublish, schedule);
     return this.repo.getCrawl(workspaceId, crawlId);
   }
 

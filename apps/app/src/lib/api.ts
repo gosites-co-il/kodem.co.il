@@ -61,6 +61,7 @@ import type {
   Recommendation,
   RoleName,
   SetupStateResponse,
+  SiteCrawlEvery,
   SiteCrawlMode,
   SiteCrawlView,
   SiteDiscoveryView,
@@ -1266,6 +1267,13 @@ export const api = {
     return request<{ source: SiteSourceView }>('/workspace/site-crawl/sources', {
       method: 'POST',
       body: JSON.stringify(body),
+    });
+  },
+
+  setSiteSchedule(sourceId: string, every: SiteCrawlEvery) {
+    return request<{ source: SiteSourceView }>(`/workspace/site-crawl/sources/${sourceId}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify({ every }),
     });
   },
 

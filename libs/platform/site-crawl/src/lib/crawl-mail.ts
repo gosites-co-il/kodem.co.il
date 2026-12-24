@@ -49,6 +49,11 @@ const MESSAGES: ReadonlyMap<string, Message> = new Map([
   ],
 ]);
 
+/** A scheduled crawl that found the site as it was. */
+function isUneventful(payload: Record<string, unknown>): boolean {
+  return payload['scheduled'] === true && ['added', 'changed', 'absent', 'failed'].every((count) => payload[count] === 0);
+}
+
 export interface CrawlMailerDeps {
   members?: { listEmails(workspaceId: WorkspaceId): Promise<string[]> };
   outbox?: { wasQueued(workspaceId: WorkspaceId, to: string, key: string): Promise<boolean> };
@@ -76,8 +81,9 @@ export class CrawlMailer {
   /** Safe to repeat for the same event. Ignores events that need no email. */
   async notify(event: KodemEvent): Promise<void> {
     const message = MESSAGES.get(event.type);
-    const { crawlId } = (event.payload ?? {}) as { crawlId?: unknown };
-    if (!message || typeof crawlId !== 'string') return;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const { crawlId } = payload;
+    if (!message || typeof crawlId !== 'string' || isUneventful(payload)) return;
 
     const { workspaceId } = event;
     const crawl = await this.crawls.getCrawl(workspaceId, crawlId).catch((error: unknown) => {

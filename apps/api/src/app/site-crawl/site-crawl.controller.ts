@@ -10,9 +10,10 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
-import type { PlatformContext, SiteCrawlMode } from '@kodem/contracts';
+import type { PlatformContext, SiteCrawlEvery, SiteCrawlMode } from '@kodem/contracts';
 import { SiteCrawlService } from '@kodem/platform/site-crawl';
 import { RateLimitService } from '@kodem/shared/utils';
 import { CurrentContext } from '../auth/decorators/current-context.decorator';
@@ -23,6 +24,7 @@ import { toHttpError } from './site-crawl.errors';
 
 const MAX_URLS = 5000;
 const MAX_KEY_LENGTH = 100;
+const SCHEDULES: readonly SiteCrawlEvery[] = ['off', 'weekly', 'monthly'];
 
 function text(value: unknown, message: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new BadRequestException(message);
@@ -69,6 +71,18 @@ export class SiteCrawlController {
     const url = text(body?.['url'], 'צריך להזין כתובת');
     const rightsConfirmed = body?.['rightsConfirmed'] === true;
     return { source: await this.run(this.crawls.addExternal(context.workspace.id, { url, rightsConfirmed })) };
+  }
+
+  @Put('sources/:id/schedule')
+  @RequirePermissions('workspace.settings.update')
+  async setSchedule(
+    @CurrentContext() context: PlatformContext,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const every = SCHEDULES.find((known) => known === body?.['every']);
+    if (!every) throw new BadRequestException('תדירות הסריקה לא תקינה');
+    return { source: await this.run(this.crawls.setSchedule(context.workspace.id, id, every)) };
   }
 
   @Get('pages')

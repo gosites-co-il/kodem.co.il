@@ -7,17 +7,27 @@ import {
   mergeCanonicalDuplicates,
   planPublish,
 } from '@kodem/engines/site-crawl';
+import { EntitlementsService } from '@kodem/platform/subscription';
+import { UsageService } from '@kodem/platform/usage';
+import { SiteCrawlScheduler } from './site-crawl-schedule';
 import { discoverPages, type DiscoveryResult } from './site-discovery';
 import { SiteFetcher } from './site-fetcher';
 
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const MAX_GONE_CHECKS = 50;
 const RENEW_EVERY_MS = 30_000;
+const SCHEDULE_CHECK_MS = 60_000;
+/** While more crawls are due: soon, but not ahead of the crawls that owners wait for. */
+const SCHEDULE_NEXT_MS = 5_000;
+/** The pace at which a scheduled crawl looks for new pages. */
+const SCHEDULE_INTERVAL_MS = 500;
 
 export interface SiteCrawlRunnerDeps {
   repo?: SiteCrawlRepository;
   createFetcher?: (minIntervalMs: number) => SiteFetcher;
   discover?: (baseUrl: string, fetcher: SiteFetcher, signal: AbortSignal) => Promise<DiscoveryResult>;
+  scheduler?: Pick<SiteCrawlScheduler, 'run' | 'firstSchedule'>;
+  now?: () => number;
 }
 
 /**
@@ -30,6 +40,9 @@ export class SiteCrawlRunner {
   private readonly createFetcher: (minIntervalMs: number) => SiteFetcher;
   /** One per pace, to keep what was learned about each host. */
   private readonly fetchers = new Map<number, SiteFetcher>();
+  private readonly scheduler: NonNullable<SiteCrawlRunnerDeps['scheduler']>;
+  private readonly now: () => number;
+  private nextScheduleCheck = 0;
 
   constructor(deps: SiteCrawlRunnerDeps = {}) {
     const repo = deps.repo ?? new SiteCrawlRepository();
@@ -44,11 +57,21 @@ export class SiteCrawlRunner {
           reserveHostSlot: (host, interval) => repo.reserveHostSlot(host, interval),
           reportHost: (host, report, interval) => repo.reportHost(host, report, interval),
         }));
+    this.now = deps.now ?? Date.now;
+    this.scheduler =
+      deps.scheduler ??
+      new SiteCrawlScheduler({
+        repo,
+        entitlements: new EntitlementsService(),
+        usage: new UsageService(),
+        discover: (baseUrl, signal) => this.discover(baseUrl, this.fetcherAt(SCHEDULE_INTERVAL_MS), signal),
+      });
   }
 
   /** One unit of work. False when there was none. */
   async step(shutdown: AbortSignal): Promise<boolean> {
     if (shutdown.aborted) return false;
+    if (await this.startScheduled(shutdown)) return true;
     const finishing = await this.repo.claimFinish();
     if (finishing) {
       await this.finish(finishing);
@@ -63,6 +86,14 @@ export class SiteCrawlRunner {
     if (!url) return false;
     await this.read(url, shutdown);
     return true;
+  }
+
+  private async startScheduled(shutdown: AbortSignal): Promise<boolean> {
+    if (this.now() < this.nextScheduleCheck) return false;
+    this.nextScheduleCheck = this.now() + SCHEDULE_CHECK_MS;
+    const started = await this.scheduler.run(shutdown);
+    if (started) this.nextScheduleCheck = this.now() + SCHEDULE_NEXT_MS;
+    return started;
   }
 
   private async prepare(job: CrawlJob, shutdown: AbortSignal): Promise<void> {
@@ -113,8 +144,10 @@ export class SiteCrawlRunner {
         duplicateIds: staged.filter((page) => !kept.has(page)).map((page) => page.id),
       });
       const outcome = decideOutcome({ mode: job.mode, ...settled });
-      if (outcome === 'publish') await this.repo.publish(job.workspaceId, job.id, 'running', planPublish);
-      else if (outcome === 'await_approval') await this.repo.awaitApproval(job);
+      if (outcome === 'publish') {
+        const schedule = await this.scheduler.firstSchedule(job.workspaceId);
+        await this.repo.publish(job.workspaceId, job.id, 'running', planPublish, schedule);
+      } else if (outcome === 'await_approval') await this.repo.awaitApproval(job);
       else await this.repo.fail(job, 'no_pages_succeeded');
     } catch (error) {
       // The owner canceled it meanwhile.
@@ -123,7 +156,10 @@ export class SiteCrawlRunner {
   }
 
   private fetcherFor(job: CrawlJob): SiteFetcher {
-    const minIntervalMs = Math.round(1000 / job.scanners);
+    return this.fetcherAt(Math.round(1000 / job.scanners));
+  }
+
+  private fetcherAt(minIntervalMs: number): SiteFetcher {
     let fetcher = this.fetchers.get(minIntervalMs);
     if (!fetcher) {
       fetcher = this.createFetcher(minIntervalMs);

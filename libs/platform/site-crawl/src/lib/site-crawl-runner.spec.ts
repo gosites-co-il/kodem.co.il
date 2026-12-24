@@ -91,11 +91,21 @@ function setup(
   const repo = new MemoryRepo(job, options.active);
   const fetched: string[] = [];
   const intervals: number[] = [];
+  const scheduled = { due: 0, checks: 0 };
+  let clock = 0;
   const discover = jest.fn(async () => options.found ?? { urls: [], complete: false });
   const runner = () =>
     new SiteCrawlRunner({
       repo: repo as unknown as SiteCrawlRepository,
       discover,
+      now: () => clock,
+      scheduler: {
+        run: async () => {
+          scheduled.checks += 1;
+          return scheduled.due-- > 0;
+        },
+        firstSchedule: async () => null,
+      },
       createFetcher: (minIntervalMs) => {
         intervals.push(minIntervalMs);
         return {
@@ -110,7 +120,10 @@ function setup(
   const run = async (instance = runner()) => {
     while (await instance.step(signal));
   };
-  return { repo, runner, run, fetched, intervals, discover };
+  const wait = (ms: number) => {
+    clock += ms;
+  };
+  return { repo, runner, run, fetched, intervals, discover, scheduled, wait };
 }
 const failWith = (reason: SiteFailureReason): PageFetch => ({ ok: false, reason });
 
@@ -219,5 +232,25 @@ describe('SiteCrawlRunner finishing', () => {
       throw new SiteCrawlStateError('canceled');
     };
     await expect(t.run()).resolves.toBeUndefined();
+  });
+});
+
+describe('SiteCrawlRunner schedule', () => {
+  it('looks for due crawls once a minute, and sooner while there are more', async () => {
+    const t = setup([]);
+    t.repo.phase = 'over';
+    const runner = t.runner();
+    const step = () => runner.step(new AbortController().signal);
+    await step();
+    await step();
+    expect(t.scheduled.checks).toBe(1);
+    t.wait(60_000);
+    t.scheduled.due = 1;
+    expect(await step()).toBe(true);
+    await step();
+    expect(t.scheduled.checks).toBe(2);
+    t.wait(5_000);
+    await step();
+    expect(t.scheduled.checks).toBe(3);
   });
 });
