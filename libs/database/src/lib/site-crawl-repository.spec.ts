@@ -472,6 +472,51 @@ const replaceAll = (state: PublishState): PublishPlan => {
     expect(await outbox.wasQueued(await newWorkspace(), 'a@x.co', 'evt_1')).toBe(false);
   });
 
+  describe('the analysis', () => {
+    const expire = () => db.siteCrawl.updateMany({ data: { analysisClaimedAt: minutesAgo(5) } });
+
+    it('gets only the pages that are new or changed, once', async () => {
+      const { id } = await source();
+      const first = await crawlAll(id, urls(2), 'h1');
+      const job = await repo.claimAnalysis();
+      expect(job).toMatchObject({ crawlId: first, workspaceId: ws, sourceId: id, attempt: 1 });
+      expect(job?.pages.map((page) => page.url).sort()).toEqual(urls(2));
+      expect(await repo.claimAnalysis()).toBeNull();
+      if (!job) return;
+      const [page] = await repo.analysisPages(ws, [job.pages[0].id]);
+      expect(page).toEqual({ url: job.pages[0].url, title: 'T', text: 'טקסט', structuredData: [] });
+      expect(await repo.analysisPages(await newWorkspace(), [job.pages[0].id])).toEqual([]);
+
+      await repo.finishAnalysis(job, 'done');
+      await repo.finishAnalysis(job, 'failed');
+      expect((await repo.getCrawl(ws, first)).analysis).toBe('done');
+      expect(await events('site_analysis.completed')).toBe(1);
+
+      const second = await crawlAll(id, urls(2), 'h1');
+      expect((await repo.getCrawl(ws, second)).analysis).toBeNull();
+      expect(await repo.claimAnalysis()).toBeNull();
+    });
+
+    it('is tried again once after its instance stopped, and then fails', async () => {
+      const { id } = await source();
+      const crawlId = await crawlAll(id, urls(1), 'h1');
+      const first = await repo.claimAnalysis();
+      await expire();
+      const second = await repo.claimAnalysis();
+      expect(second?.attempt).toBe(2);
+      // The first one woke up late.
+      if (first) await repo.finishAnalysis(first, 'done');
+      expect((await repo.getCrawl(ws, crawlId)).analysis).toBe('running');
+      if (second) await repo.renewAnalysis(second);
+      expect(await repo.claimAnalysis()).toBeNull();
+      expect((await repo.getCrawl(ws, crawlId)).analysis).toBe('running');
+      await expire();
+      expect(await repo.claimAnalysis()).toBeNull();
+      expect((await repo.getCrawl(ws, crawlId)).analysis).toBe('failed');
+      expect(await events('site_analysis.completed')).toBe(1);
+    });
+  });
+
   describe('the schedule', () => {
     const at = new Date('2026-12-24T10:00:00Z');
     const lease = new Date('2026-12-24T10:15:00Z');

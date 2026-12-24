@@ -18,6 +18,16 @@ import { api, isApiError } from '../../lib/api';
 import type { TreePage } from './build-page-tree';
 import { FAILURE_LABELS, STATE_LABELS } from './labels';
 
+const LANGUAGES = new Intl.DisplayNames(['he'], { type: 'language' });
+
+function languageName(code: string): string {
+  try {
+    return LANGUAGES.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /** What we stored from one page. Its text comes from the site, so it is only ever shown as text. */
 export function PageDetails({
   page,
@@ -73,6 +83,7 @@ export function PageDetails({
           <SheetDescription>
             {page.state ? STATE_LABELS[page.state] : null}
             {detail ? ` · נסרק ב-${new Date(detail.fetchedAt).toLocaleDateString('he-IL')}` : null}
+            {detail?.language ? ` · ${languageName(detail.language)}` : null}
           </SheetDescription>
         </SheetHeader>
         <a

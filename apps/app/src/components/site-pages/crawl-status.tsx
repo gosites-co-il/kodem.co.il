@@ -1,11 +1,17 @@
 import type { SiteCrawlView, SitePageFailure, SiteSourceView } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { Progress } from '@kodem/design-system/components/ui/progress';
+import Link from 'next/link';
+import { ROUTES } from '../../lib/constants';
 import { BlockedSiteNote } from './blocked-site-note';
 import { FAILURE_LABELS, isBlocked } from './labels';
 
 export function isCrawling(crawl: SiteCrawlView | null): boolean {
   return crawl?.status === 'pending' || crawl?.status === 'running';
+}
+
+export function isAnalyzing(crawl: SiteCrawlView | null): boolean {
+  return crawl?.analysis === 'pending' || crawl?.analysis === 'running';
 }
 
 /** What the latest crawl of a source needs the owner to know. Nothing after a clean one. */
@@ -90,7 +96,35 @@ export function CrawlStatus({
       </section>
     );
   }
-  return null;
+  return crawl.status === 'done' ? <AnalysisStatus crawl={crawl} host={host} /> : null;
+}
+
+function AnalysisStatus({ crawl, host }: { crawl: SiteCrawlView; host: string }) {
+  if (!crawl.analysis) return null;
+  if (isAnalyzing(crawl)) {
+    return (
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        מנתחים את התוכן של {host}
+      </p>
+    );
+  }
+  if (crawl.analysis === 'failed') {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        לא הצלחנו לנתח את התוכן של {host}. הדפים עצמם נשמרו.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground" role="status">
+      {crawl.analysis === 'partial'
+        ? `חלק מהדפים לא נותחו ב-${host}. ייתכן שמכסת ה-AI של התוכנית נוצלה. `
+        : `התוכן של ${host} נותח. `}
+      <Link href={ROUTES.workspaceBusiness} className="text-foreground underline underline-offset-4">
+        לבדיקת המידע שמצאנו
+      </Link>
+    </p>
+  );
 }
 
 function FailureList({ failures }: { failures: SitePageFailure[] }) {

@@ -44,6 +44,22 @@ describe('CrawlStatus', () => {
     expect(screen.getByRole('link').getAttribute('href')).toBe('https://kodem.co.il/bot');
   });
 
+  it('follows the analysis of the content', () => {
+    show({ status: 'done', analysis: 'running' });
+    expect(screen.getByText('מנתחים את התוכן של site.co.il')).toBeTruthy();
+    cleanup();
+    show({ status: 'done', analysis: 'done' });
+    expect(screen.getByRole('link', { name: 'לבדיקת המידע שמצאנו' }).getAttribute('href')).toBe('/workspace/business');
+    expect(screen.queryByText(/חלק מהדפים/)).toBeNull();
+    cleanup();
+    show({ status: 'done', analysis: 'partial' });
+    expect(screen.getByText(/חלק מהדפים לא נותחו/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'לבדיקת המידע שמצאנו' })).toBeTruthy();
+    cleanup();
+    show({ status: 'done', analysis: 'failed' });
+    expect(screen.getByText(/לא הצלחנו לנתח את התוכן/)).toBeTruthy();
+  });
+
   it('shows nothing after a clean crawl', () => {
     expect(show({ status: 'done' }).container.textContent).toBe('');
   });

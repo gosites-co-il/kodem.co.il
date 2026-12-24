@@ -48,6 +48,14 @@ export type SiteCrawlEvery = 'off' | 'weekly' | 'monthly';
 
 export type SiteAnalysisStatus = 'pending' | 'running' | 'done' | 'partial' | 'failed';
 
+/** A crawled page as the content analysis reads it. */
+export interface AnalysisPage {
+  url: string;
+  title: string | null;
+  text: string;
+  structuredData: Record<string, unknown>[];
+}
+
 export interface SitePageFailure {
   url: string;
   reason: SiteFailureReason;

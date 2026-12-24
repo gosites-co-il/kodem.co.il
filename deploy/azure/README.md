@@ -37,8 +37,8 @@ images to and an identity that can already pull them.
 | Container app | `kodem-app` | External ingress on port 3000, bound to the app domain |
 | Container app | `kodem-api` | External ingress on port 3333, bound to the api domain |
 | Container app | `kodem-marketing` | External ingress on port 80 (static nginx), bound to the marketing domain |
-| Container app | `kodem-worker` | No ingress, pinned to one replica, `WORKER_JOBS=events`. Runs the agent and sends the crawl emails, so it gets the same `CONNECTION_CREDENTIALS_KEY`, AI and system mail settings as the api |
-| Container app | `kodem-crawler` | No ingress. The worker image with `WORKER_JOBS=crawl`: reads customers' websites and analyzes them. Scales on CPU between `crawlerMinReplicas` and `crawlerMaxReplicas` (prod 1–4); more replicas serve more customers at once, and never read one website faster. Gets the database and AI settings only |
+| Container app | `kodem-worker` | No ingress, pinned to one replica, `WORKER_JOBS=events`. Runs the agent, analyzes crawled pages and sends the crawl emails, so it gets the same `CONNECTION_CREDENTIALS_KEY`, AI and system mail settings as the api |
+| Container app | `kodem-crawler` | No ingress. The worker image with `WORKER_JOBS=crawl`: reads customers' websites and stores their pages. Scales on CPU between `crawlerMinReplicas` and `crawlerMaxReplicas` (prod 1–4); more replicas serve more customers at once, and never read one website faster. Gets the database settings only |
 | Container Apps Job | `kodem-migrate` | Manual trigger; runs `prisma migrate deploy` from the api image, started by the deploy |
 | PostgreSQL flexible server | `kodem-<env>-pg-<hash>` | Public endpoint, TLS required, Azure services allowed |
 | Log Analytics workspace | `kodem-<env>-logs` | |

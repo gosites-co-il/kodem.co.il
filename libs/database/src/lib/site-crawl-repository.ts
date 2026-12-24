@@ -5,6 +5,8 @@ import {
   type EventType,
   type PublishPlan,
   type PublishState,
+  type AnalysisPage,
+  type SiteAnalysisStatus,
   type SiteCrawlErrorCode,
   type SiteCrawlEvery,
   type SiteCrawlMode,
@@ -107,6 +109,15 @@ export interface SettledCrawl {
   succeeded: number;
   failures: SitePageFailure[];
   hasActivePages: boolean;
+}
+
+/** The new and changed pages of a published crawl, to turn into business facts. */
+export interface AnalysisJob {
+  crawlId: string;
+  workspaceId: WorkspaceId;
+  sourceId: string;
+  attempt: number;
+  pages: { id: string; url: string }[];
 }
 
 /** A source whose scheduled crawl is due. */
@@ -579,7 +590,14 @@ export class SiteCrawlRepository {
           data: { every: firstSchedule.every, nextCrawlAt: firstSchedule.next },
         });
       }
-      await tx.siteCrawl.update({ where: { id: crawlId }, data: { status: 'done', finishedAt: new Date() } });
+      await tx.siteCrawl.update({
+        where: { id: crawlId },
+        data: {
+          status: 'done',
+          finishedAt: new Date(),
+          analysisStatus: result.activate.length ? 'pending' : null,
+        },
+      });
       await saveEvent(tx, workspaceId, 'setup.site_crawl.completed', {
         crawlId,
         sourceId,
@@ -589,6 +607,67 @@ export class SiteCrawlRepository {
         failed: crawl.failedCount,
       });
     }, TX);
+  }
+
+  /** Takes a published crawl for analysis; one whose instance stopped is tried once more. */
+  async claimAnalysis(): Promise<AnalysisJob | null> {
+    for (;;) {
+      const job = await this.db.$transaction(async (tx) => {
+        const [found] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "SiteCrawl"
+          WHERE "analysisStatus" = 'pending' OR ("analysisStatus" = 'running' AND "analysisClaimedAt" < ${LEASE_START})
+          ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
+        if (!found) return null;
+        const crawl = await tx.siteCrawl.findUniqueOrThrow({ where: { id: found.id } });
+        const claimed: AnalysisJob = {
+          crawlId: crawl.id,
+          workspaceId: crawl.workspaceId as WorkspaceId,
+          sourceId: crawl.sourceId,
+          attempt: crawl.analysisAttempts,
+          pages: [],
+        };
+        if (crawl.analysisAttempts >= MAX_ATTEMPTS) {
+          await closeAnalysis(tx, claimed, 'failed');
+          return 'failed' as const;
+        }
+        await tx.$executeRaw`
+          UPDATE "SiteCrawl" SET "analysisStatus" = 'running', "analysisAttempts" = "analysisAttempts" + 1,
+            "analysisClaimedAt" = ${NOW}, "updatedAt" = ${NOW}
+          WHERE "id" = ${crawl.id}`;
+        const pages = await tx.siteCrawlPage.findMany({
+          where: {
+            workspaceId: crawl.workspaceId,
+            crawlId: crawl.id,
+            status: 'active',
+            change: { in: ['new', 'changed'] },
+          },
+          select: { id: true, url: true },
+          orderBy: { url: 'asc' },
+        });
+        return { ...claimed, attempt: claimed.attempt + 1, pages };
+      }, TX);
+      if (job !== 'failed') return job;
+    }
+  }
+
+  async renewAnalysis(job: AnalysisJob): Promise<void> {
+    await this.db.$executeRaw`
+      UPDATE "SiteCrawl" SET "analysisClaimedAt" = ${NOW}
+      WHERE "id" = ${job.crawlId} AND "workspaceId" = ${job.workspaceId}
+        AND "analysisStatus" = 'running' AND "analysisAttempts" = ${job.attempt}::int`;
+  }
+
+  async analysisPages(workspaceId: WorkspaceId, ids: string[]): Promise<AnalysisPage[]> {
+    const rows = await this.db.siteCrawlPage.findMany({
+      where: { workspaceId, id: { in: ids }, status: 'active' },
+      select: { url: true, title: true, text: true, structuredData: true },
+    });
+    return rows.map((row) => ({ ...row, structuredData: toNodes(row.structuredData) }));
+  }
+
+  /** Does nothing when the analysis was taken over meanwhile. */
+  async finishAnalysis(job: AnalysisJob, status: SiteAnalysisStatus): Promise<void> {
+    await this.db.$transaction((tx) => closeAnalysis(tx, job, status), TX);
   }
 
   async awaitApproval(job: CrawlJob): Promise<void> {
@@ -906,6 +985,19 @@ async function charge(tx: Tx, crawl: CrawlRow): Promise<CrawlRow> {
       goneUrls: queue.filter((row) => row.status === 'gone').map((row) => row.url),
     },
   });
+}
+
+async function closeAnalysis(tx: Tx, job: AnalysisJob, status: SiteAnalysisStatus): Promise<void> {
+  const { crawlId, workspaceId, sourceId, attempt } = job;
+  const { count } = await tx.siteCrawl.updateMany({
+    where: { id: crawlId, workspaceId, analysisStatus: 'running', analysisAttempts: attempt },
+    data: { analysisStatus: status },
+  });
+  if (count) await saveEvent(tx, workspaceId, 'setup.site_analysis.completed', { crawlId, sourceId, status });
+}
+
+function toNodes(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((node) => typeof node === 'object' && node !== null) : [];
 }
 
 /** Ids and counts only: never an address or a text. */

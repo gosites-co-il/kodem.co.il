@@ -730,10 +730,6 @@ resource crawler 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'database-url'
           value: '${databaseUrl}&connection_limit=4&pool_timeout=20'
         }
-        {
-          name: 'ai-api-key'
-          value: empty(aiApiKey) ? 'ai-api-key' : aiApiKey
-        }
       ]
     }
     template: {
@@ -755,9 +751,6 @@ resource crawler 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'WORKER_POLL_MS', value: '2000' }
             { name: 'SITE_CRAWL_SCANNERS', value: '8' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
-            // The content analysis of a finished crawl runs here.
-            { name: 'AI_PROVIDER', value: aiProvider }
-            { name: 'AI_API_KEY', secretRef: 'ai-api-key' }
           ]
           probes: [
             {
