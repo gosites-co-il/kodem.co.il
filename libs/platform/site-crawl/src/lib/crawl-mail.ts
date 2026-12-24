@@ -86,11 +86,13 @@ export class CrawlMailer {
     if (!message || typeof crawlId !== 'string' || isUneventful(payload)) return;
 
     const { workspaceId } = event;
-    const crawl = await this.crawls.getCrawl(workspaceId, crawlId).catch((error: unknown) => {
-      if (error instanceof SiteCrawlNotFoundError) return null;
-      throw error;
-    });
-    const workspace = await this.workspaces.findById(workspaceId);
+    const [crawl, workspace] = await Promise.all([
+      this.crawls.getCrawl(workspaceId, crawlId).catch((error: unknown) => {
+        if (error instanceof SiteCrawlNotFoundError) return null;
+        throw error;
+      }),
+      this.workspaces.findById(workspaceId),
+    ]);
     if (!crawl || !workspace) return;
 
     for (const to of await this.members.listEmails(workspaceId)) {

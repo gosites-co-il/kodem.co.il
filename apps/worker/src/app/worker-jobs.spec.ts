@@ -43,7 +43,12 @@ describe('SiteCrawlJob', () => {
   };
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it('works in parallel while there is work, and polls with one loop when idle', async () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('works in parallel while there is work, and polls mostly with one loop when idle', async () => {
+    jest.useFakeTimers();
     let left = 30;
     let busy = 0;
     let most = 0;
@@ -60,13 +65,33 @@ describe('SiteCrawlJob', () => {
       busy -= 1;
       return true;
     });
-    await wait(200);
+    await jest.advanceTimersByTimeAsync(200);
     expect(left).toBe(0);
     expect(most).toBe(3);
     const before = idle;
-    await wait(200);
-    expect(idle - before).toBeLessThanOrEqual(11);
-    expect(idle - before).toBeGreaterThan(2);
+    await jest.advanceTimersByTimeAsync(200);
+    // Every 20 ms by the first loop, and every 100 ms by each of the other two.
+    expect(idle - before).toBeGreaterThanOrEqual(10);
+    expect(idle - before).toBeLessThanOrEqual(15);
+    await job.beforeApplicationShutdown();
+  });
+
+  it('finds new work while the first scanner is held up by a slow site', async () => {
+    jest.useFakeTimers();
+    let held = false;
+    let others = 0;
+    const job = start((shutdown) => {
+      if (held) {
+        others += 1;
+        return Promise.resolve(false);
+      }
+      held = true;
+      return new Promise((resolve) => shutdown.addEventListener('abort', () => resolve(true)));
+    });
+    await jest.advanceTimersByTimeAsync(10);
+    const before = others;
+    await jest.advanceTimersByTimeAsync(200);
+    expect(others).toBeGreaterThan(before);
     await job.beforeApplicationShutdown();
   });
 

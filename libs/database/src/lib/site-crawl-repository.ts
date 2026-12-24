@@ -954,12 +954,14 @@ export class SiteCrawlRepository {
     source: Prisma.SiteSourceGetPayload<object>,
   ): Promise<SiteSourceView> {
     const where = { workspaceId: source.workspaceId, sourceId: source.id };
-    const latest = await db.siteCrawl.findFirst({ where, orderBy: { createdAt: 'desc' } });
-    const published = await db.siteCrawl.findFirst({
-      where: { ...where, status: 'done' },
-      orderBy: { finishedAt: 'desc' },
-      select: { finishedAt: true },
-    });
+    const [latest, published] = await Promise.all([
+      db.siteCrawl.findFirst({ where, orderBy: { createdAt: 'desc' } }),
+      db.siteCrawl.findFirst({
+        where: { ...where, status: 'done' },
+        orderBy: { finishedAt: 'desc' },
+        select: { finishedAt: true },
+      }),
+    ]);
     return mapSiteSourceRow(source, latest && (await this.crawlView(db, latest)), published?.finishedAt ?? null);
   }
 }

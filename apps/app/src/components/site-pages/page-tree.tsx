@@ -151,18 +151,15 @@ export function PageTree({
             tabIndex={node.key === focusable ? 0 : -1}
             onFocus={() => setCurrent(node.key)}
             onKeyDown={(event) => onKeyDown(event, index)}
-            onClick={() => activate(row)}
+            onClick={(event) => {
+              const onArrow = event.target instanceof Element && event.target.closest('[data-arrow]');
+              if (!branch || !onArrow) activate(row);
+              else if (!expandAll) setOpen(row, !row.open);
+            }}
             style={{ paddingInlineStart: `${(row.level - 1) * 1.25 + 0.25}rem` }}
             className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md pe-2 [contain-intrinsic-height:2.5rem] [content-visibility:auto] hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <span
-              className="flex size-8 shrink-0 items-center justify-center"
-              onClick={(event) => {
-                if (!branch) return;
-                event.stopPropagation();
-                if (!expandAll) setOpen(row, !row.open);
-              }}
-            >
+            <span data-arrow className="flex size-8 shrink-0 items-center justify-center">
               {branch ? <Chevron className="size-4 text-muted-foreground" aria-hidden /> : null}
             </span>
             {selection ? (

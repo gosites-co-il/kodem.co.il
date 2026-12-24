@@ -14,96 +14,102 @@ export function isAnalyzing(crawl: SiteCrawlView | null): boolean {
   return crawl?.analysis === 'pending' || crawl?.analysis === 'running';
 }
 
-/** What the latest crawl of a source needs the owner to know. Nothing after a clean one. */
-export function CrawlStatus({
-  source,
-  canEdit,
-  busy,
-  onCancel,
-  onPublish,
-  onRemove,
-}: {
+interface Props {
   source: SiteSourceView;
   canEdit: boolean;
   busy: boolean;
   onCancel: (crawlId: string) => void;
   onPublish: (crawlId: string) => void;
   onRemove: (sourceId: string) => void;
-}) {
+}
+
+type PanelProps<Action extends keyof Props> = { crawl: SiteCrawlView } & Pick<Props, 'canEdit' | 'busy' | Action>;
+
+/** What the latest crawl of a source needs the owner to know. Nothing after a clean one. */
+export function CrawlStatus({ source, ...actions }: Props) {
   const { crawl, host } = source;
   if (!crawl) return null;
-  const blocked = isBlocked(crawl.failures);
+  if (isCrawling(crawl)) return <CrawlProgress crawl={crawl} host={host} {...actions} />;
+  if (crawl.status === 'awaiting_approval') return <ApprovalRequest crawl={crawl} host={host} {...actions} />;
+  if (crawl.status === 'failed') return <FailedCrawl crawl={crawl} source={source} {...actions} />;
+  return crawl.status === 'done' ? <AnalysisStatus crawl={crawl} host={host} /> : null;
+}
 
-  if (isCrawling(crawl)) {
-    return (
-      <section className="space-y-3 rounded-md border p-4" aria-live="polite">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">
-            {crawl.processed === 0 ? `מתחילים לסרוק את ${host}` : `נסרקו ${crawl.processed} מתוך ${crawl.total} דפים ב-${host}`}
-          </p>
-          {canEdit ? (
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onCancel(crawl.id)}>
-              ביטול
-            </Button>
-          ) : null}
-        </div>
-        <Progress
-          dir="ltr"
-          aria-label="התקדמות הסריקה"
-          className="h-2 bg-muted"
-          value={crawl.total ? Math.round((crawl.processed / crawl.total) * 100) : 0}
-        />
-        <p className="text-sm text-muted-foreground">
-          {crawl.saved} נשמרו · {crawl.failed} נכשלו. המידע הקיים נשאר פעיל עד סוף הסריקה.
-        </p>
-      </section>
-    );
-  }
-
-  if (crawl.status === 'awaiting_approval') {
-    return (
-      <section className="space-y-3 rounded-md border p-4" role="status">
+function CrawlProgress({ crawl, host, canEdit, busy, onCancel }: PanelProps<'onCancel'> & { host: string }) {
+  return (
+    <section className="space-y-3 rounded-md border p-4" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium">
-          רק {crawl.saved} מתוך {crawl.total} דפים נסרקו בהצלחה ב-{host}
+          {crawl.processed === 0 ? `מתחילים לסרוק את ${host}` : `נסרקו ${crawl.processed} מתוך ${crawl.total} דפים ב-${host}`}
         </p>
-        <p className="text-sm text-muted-foreground">
-          המידע הקיים עדיין פעיל. אפשר להחליף אותו במה שנסרק, או להשאיר אותו.
-        </p>
-        <FailureList failures={crawl.failures} />
-        {blocked ? <BlockedSiteNote /> : null}
         {canEdit ? (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={() => onPublish(crawl.id)}>
-              הפעלה בכל זאת
-            </Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => onCancel(crawl.id)}>
-              השארת המידע הקיים
-            </Button>
-          </div>
-        ) : null}
-      </section>
-    );
-  }
-
-  if (crawl.status === 'failed') {
-    return (
-      <section className="space-y-3 rounded-md border border-destructive/40 p-4" role="status">
-        <p className="text-sm font-medium">
-          {crawl.errorCode === 'interrupted'
-            ? `הסריקה של ${host} נעצרה באמצע. אפשר להתחיל אותה שוב.`
-            : `לא הצלחנו לקרוא אף דף ב-${host}`}
-        </p>
-        <FailureList failures={crawl.failures} />
-        {blocked ? <BlockedSiteNote /> : null}
-        {canEdit && !source.lastCrawledAt ? (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRemove(source.id)}>
-            הסרה מהרשימה
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onCancel(crawl.id)}>
+            ביטול
           </Button>
         ) : null}
-      </section>
-    );
-  }
-  return crawl.status === 'done' ? <AnalysisStatus crawl={crawl} host={host} /> : null;
+      </div>
+      <Progress
+        dir="ltr"
+        aria-label="התקדמות הסריקה"
+        className="h-2 bg-muted"
+        value={crawl.total ? Math.round((crawl.processed / crawl.total) * 100) : 0}
+      />
+      <p className="text-sm text-muted-foreground">
+        {crawl.saved} נשמרו · {crawl.failed} נכשלו. המידע הקיים נשאר פעיל עד סוף הסריקה.
+      </p>
+    </section>
+  );
+}
+
+function ApprovalRequest({
+  crawl,
+  host,
+  canEdit,
+  busy,
+  onCancel,
+  onPublish,
+}: PanelProps<'onCancel' | 'onPublish'> & { host: string }) {
+  return (
+    <section className="space-y-3 rounded-md border p-4" role="status">
+      <p className="text-sm font-medium">
+        רק {crawl.saved} מתוך {crawl.total} דפים נסרקו בהצלחה ב-{host}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        המידע הקיים עדיין פעיל. אפשר להחליף אותו במה שנסרק, או להשאיר אותו.
+      </p>
+      <FailureList failures={crawl.failures} />
+      {isBlocked(crawl.failures) ? <BlockedSiteNote /> : null}
+      {canEdit ? (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={busy} onClick={() => onPublish(crawl.id)}>
+            הפעלה בכל זאת
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => onCancel(crawl.id)}>
+            השארת המידע הקיים
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function FailedCrawl({ crawl, source, canEdit, busy, onRemove }: PanelProps<'onRemove' | 'source'>) {
+  return (
+    <section className="space-y-3 rounded-md border border-destructive/40 p-4" role="status">
+      <p className="text-sm font-medium">
+        {crawl.errorCode === 'interrupted'
+          ? `הסריקה של ${source.host} נעצרה באמצע. אפשר להתחיל אותה שוב.`
+          : `לא הצלחנו לקרוא אף דף ב-${source.host}`}
+      </p>
+      <FailureList failures={crawl.failures} />
+      {isBlocked(crawl.failures) ? <BlockedSiteNote /> : null}
+      {canEdit && !source.lastCrawledAt ? (
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRemove(source.id)}>
+          הסרה מהרשימה
+        </Button>
+      ) : null}
+    </section>
+  );
 }
 
 function AnalysisStatus({ crawl, host }: { crawl: SiteCrawlView; host: string }) {

@@ -59,6 +59,14 @@ describe('PageTree', () => {
     expect(onOpen.mock.calls.map(([opened]) => opened.key)).toEqual(['about', 'services']);
   });
 
+  it('opens a branch by its arrow without opening its page', () => {
+    const onOpen = jest.fn();
+    render(<PageTree label="דפים" nodes={nodes} onOpen={onOpen} />);
+    fireEvent.click(item(/^services,/).querySelector('svg') as SVGElement);
+    expect(item(/^services,/).getAttribute('aria-expanded')).toBe('true');
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it('shows text from the site literally', () => {
     const evil = '<img src=x onerror=alert(1)>';
     const { container } = render(<PageTree label="דפים" nodes={buildPageTree([page('x', { title: evil })])} />);
