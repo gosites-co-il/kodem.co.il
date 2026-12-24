@@ -19,17 +19,25 @@ import {
   toRecommendation,
   prioritize,
 } from '@kodem/workspace/bkm';
+import { runsJob } from './worker-jobs';
 
 /** Sign of life for the event in work; well inside the store's lease. */
 const CLAIM_RENEW_MS = 30_000;
 /** How often to look for events whose worker stopped. */
 const RECOVERY_CHECK_MS = 30_000;
 
-const MESSAGE_EVENTS = new Set<string>([
+const EVENTS_WITHOUT_INSIGHTS = new Set<string>([
   EVENT_TYPES.MESSAGE_SENT,
   EVENT_TYPES.MESSAGE_FAILED,
   EVENT_TYPES.CONVERSATION_CREATED,
   EVENT_TYPES.CONVERSATION_UPDATED,
+  // A crawl changes what we know only once it is analyzed: SITE_ANALYSIS_COMPLETED.
+  EVENT_TYPES.SITE_CRAWL_STARTED,
+  EVENT_TYPES.SITE_CRAWL_COMPLETED,
+  EVENT_TYPES.SITE_CRAWL_AWAITING_APPROVAL,
+  EVENT_TYPES.SITE_CRAWL_FAILED,
+  EVENT_TYPES.SITE_CRAWL_CANCELED,
+  EVENT_TYPES.SITE_PAGE_DELETED,
 ]);
 
 function payloadString(payload: unknown, key: string): string | undefined {
@@ -56,6 +64,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   private lastRecoveryCheck = 0;
 
   onModuleInit() {
+    if (!runsJob('events')) return;
     const pollMs = Number(process.env.WORKER_POLL_MS ?? 2000);
     this.logger.log(`Event processor started (poll every ${pollMs}ms)`);
     this.interval = setInterval(() => void this.poll(), pollMs);
@@ -78,7 +87,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   }
 
   async processPending(): Promise<number> {
-    if (this.current || this.stopping) return 0;
+    if (this.current || this.stopping || !runsJob('events')) return 0;
     this.current = this.runPass();
     try {
       return await this.current;
@@ -180,7 +189,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
 
       // Message traffic does not change the business picture: skip the
       // insight pipeline for it.
-      if (MESSAGE_EVENTS.has(event.type)) {
+      if (EVENTS_WITHOUT_INSIGHTS.has(event.type)) {
         await this.eventStore.markCompleted(event.id);
         return;
       }

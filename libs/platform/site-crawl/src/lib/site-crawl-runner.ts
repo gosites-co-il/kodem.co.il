@@ -92,8 +92,8 @@ export class SiteCrawlRunner {
     let result: UrlResult;
     try {
       const fetched = await this.fetcherFor(job.crawl).fetchPage(job.url, shutdown);
-      if (job.kind === 'gone_check') result = { gone: !fetched.ok && fetched.reason === 'not_found' };
-      else if (!fetched.ok) result = { failure: fetched.reason };
+      if (job.kind === 'gone_check') result = { gone: fetched.ok === false && fetched.reason === 'not_found' };
+      else if (fetched.ok === false) result = { failure: fetched.reason };
       else result = collect(job.url, fetched);
     } catch (error) {
       if (!shutdown.aborted) throw error;

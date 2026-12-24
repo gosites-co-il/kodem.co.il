@@ -165,10 +165,10 @@ export class SiteFetcher {
         await this.deps.reportHost(host, { kind: 'limited', retryAfterMs }, interval);
         continue;
       }
-      const slow = this.now() - startedAt > SLOW_ANSWER_MS || (!result.ok && result.reason === 'timeout');
+      const slow = this.now() - startedAt > SLOW_ANSWER_MS || (result.ok === false && result.reason === 'timeout');
       await this.deps.reportHost(host, { kind: slow ? 'slow' : 'good' }, interval);
       if (redirect) return { redirect: toHttps(redirect) };
-      return result.ok ? { answer: result } : { reason: FAILURES[result.reason] };
+      return result.ok === false ? { reason: FAILURES[result.reason] } : { answer: result };
     }
     return { reason: 'rate_limited' };
   }

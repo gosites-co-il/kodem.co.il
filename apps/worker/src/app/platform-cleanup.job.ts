@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PlatformCleanupService } from '@kodem/platform/auth';
+import { runsJob } from './worker-jobs';
 
 @Injectable()
 export class PlatformCleanupJob implements OnModuleInit {
@@ -8,6 +9,7 @@ export class PlatformCleanupJob implements OnModuleInit {
   private interval?: ReturnType<typeof setInterval>;
 
   onModuleInit() {
+    if (!runsJob('events')) return;
     const ms = Number(process.env['PLATFORM_CLEANUP_MS'] ?? 60 * 60 * 1000);
     this.logger.log(`Platform cleanup scheduled every ${ms}ms`);
     void this.run();

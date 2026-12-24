@@ -14,6 +14,7 @@ import { ConnectionsModule } from './connections/connections.module';
 import { ChannelsModule } from './channels/channels.module';
 import { LegalController } from './legal/legal.controller';
 import { AdminModule } from './admin/admin.module';
+import { SiteCrawlModule } from './site-crawl/site-crawl.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { AdminModule } from './admin/admin.module';
     ConnectionsModule,
     ChannelsModule,
     AdminModule,
+    SiteCrawlModule,
   ],
   controllers: [
     HealthController,
