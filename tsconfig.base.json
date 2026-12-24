@@ -51,6 +51,7 @@
       "@kodem/engines/rule": ["libs/engines/rule/src/index.ts"],
       "@kodem/engines/learning": ["libs/engines/learning/src/index.ts"],
       "@kodem/engines/pipeline": ["libs/engines/pipeline/src/index.ts"],
+      "@kodem/engines/site-crawl": ["libs/engines/site-crawl/src/index.ts"],
       "@kodem/integrations": ["libs/integrations/src/index.ts"],
       "@kodem/database": ["libs/database/src/index.ts"],
       "@kodem/design-system": ["libs/design-system/src/index.ts"],

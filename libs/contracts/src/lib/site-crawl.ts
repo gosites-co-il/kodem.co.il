@@ -66,6 +66,8 @@ export interface PublishState {
 /** What happens to each page id. An id appears in one list at most. */
 export interface PublishPlan {
   activate: { id: string; change: SitePageChange }[];
+  /** Active versions whose page did not change. */
+  keep: string[];
   supersede: string[];
   absent: string[];
   discard: string[];
