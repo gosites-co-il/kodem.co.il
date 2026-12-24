@@ -16,10 +16,21 @@ const MAX_CACHED_HOSTS = 500;
 const SLOW_ANSWER_MS = 3000;
 const DEFAULT_RETRY_AFTER_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 60_000;
+/** The longest wait for a turn by a caller that has other work, before and after its first request. */
+const SHORT_WAIT_MS = 10_000;
+const LONG_WAIT_MS = 75_000;
 
 export type PageFetch =
   | { ok: true; url: string; status: number; body: string }
   | { ok: false; reason: SiteFailureReason };
+
+/** The host is not to be called for a while. Nothing was requested. */
+export class HostBusyError extends Error {
+  constructor(readonly waitMs: number) {
+    super(`The site may be read again in ${waitMs} ms`);
+    this.name = 'HostBusyError';
+  }
+}
 
 /** The host does not let us in, or its rules cannot be read. */
 export interface HostBlocked {
@@ -62,14 +73,20 @@ export class SiteFetcher {
     this.sleep = deps.sleep ?? abortableSleep;
   }
 
-  async fetchPage(url: string, signal: AbortSignal, maxBytes = MAX_PAGE_BYTES): Promise<PageFetch> {
+  /** An impatient caller gets a HostBusyError instead of a long wait. */
+  async fetchPage(
+    url: string,
+    signal: AbortSignal,
+    { maxBytes = MAX_PAGE_BYTES, patient = true }: { maxBytes?: number; patient?: boolean } = {},
+  ): Promise<PageFetch> {
     let current = new URL(url);
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-      const rules = await this.robots(current.origin, signal);
+      const wait = patient ? Infinity : redirects ? LONG_WAIT_MS : SHORT_WAIT_MS;
+      const rules = await this.robots(current.origin, signal, wait);
       if ('blocked' in rules) return { ok: false, reason: rules.blocked };
       if (!rules.isAllowed(current.href)) return { ok: false, reason: 'robots_disallowed' };
 
-      const hop = await this.request(current, signal, maxBytes, rules.crawlDelayMs ?? 0);
+      const hop = await this.request(current, signal, maxBytes, rules.crawlDelayMs ?? 0, wait);
       if ('reason' in hop) return { ok: false, reason: hop.reason };
       if ('redirect' in hop) {
         current = hop.redirect;
@@ -84,7 +101,7 @@ export class SiteFetcher {
   }
 
   /** The rules of a host, kept for ten minutes. */
-  async robots(origin: string, signal: AbortSignal): Promise<RobotsRules | HostBlocked> {
+  async robots(origin: string, signal: AbortSignal, maxWaitMs = Infinity): Promise<RobotsRules | HostBlocked> {
     const cached = this.robotsByOrigin.get(origin);
     if (cached && cached.until > this.now()) {
       const rules = await cached.rules.catch(() => null);
@@ -93,7 +110,7 @@ export class SiteFetcher {
       // Whoever was reading them was stopped. Read them for ourselves.
     }
     if (this.robotsByOrigin.size >= MAX_CACHED_HOSTS) this.robotsByOrigin.clear();
-    const rules = this.readRobots(origin, signal);
+    const rules = this.readRobots(origin, signal, maxWaitMs);
     this.robotsByOrigin.set(origin, { until: this.now() + ROBOTS_TTL_MS, rules });
     try {
       return await rules;
@@ -103,13 +120,14 @@ export class SiteFetcher {
     }
   }
 
-  private async readRobots(origin: string, signal: AbortSignal): Promise<RobotsRules | HostBlocked> {
+  private async readRobots(origin: string, signal: AbortSignal, maxWaitMs: number): Promise<RobotsRules | HostBlocked> {
     let blocked: SiteFailureReason = 'network';
     for (let attempt = 0; attempt < ROBOTS_TRIES; attempt += 1) {
       let url = new URL('/robots.txt', origin);
       let hop: Hop = { reason: 'network' };
       for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-        hop = await this.request(url, signal, MAX_PAGE_BYTES, 0);
+        const first = attempt === 0 && redirects === 0;
+        hop = await this.request(url, signal, MAX_PAGE_BYTES, 0, first ? maxWaitMs : Math.max(maxWaitMs, LONG_WAIT_MS));
         if (!('redirect' in hop)) break;
         url = hop.redirect;
       }
@@ -131,12 +149,24 @@ export class SiteFetcher {
   }
 
   /** One address, in turn. Waits and tries again when the host asks us to slow down. */
-  private async request(url: URL, signal: AbortSignal, maxBytes: number, crawlDelayMs: number): Promise<Hop> {
+  private async request(
+    url: URL,
+    signal: AbortSignal,
+    maxBytes: number,
+    crawlDelayMs: number,
+    maxWaitMs: number,
+  ): Promise<Hop> {
     const host = url.hostname;
     const interval = Math.max(this.deps.minIntervalMs, crawlDelayMs);
     for (let attempt = 0; attempt < MAX_TRIES; attempt += 1) {
       signal.throwIfAborted();
-      const waitMs = await this.deps.reserveHostSlot(host, interval);
+      const limit = attempt ? Math.max(maxWaitMs, LONG_WAIT_MS) : maxWaitMs;
+      const waitMs = await this.deps.reserveHostSlot(host, interval, limit);
+      if (waitMs > limit) {
+        // Giving a page back halfway would only start it again from its first request.
+        if (limit > SHORT_WAIT_MS) return { reason: 'rate_limited' };
+        throw new HostBusyError(waitMs);
+      }
       if (waitMs > 0) await this.sleep(waitMs, signal);
       signal.throwIfAborted();
 

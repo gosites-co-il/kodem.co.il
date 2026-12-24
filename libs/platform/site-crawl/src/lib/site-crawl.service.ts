@@ -98,6 +98,11 @@ export class SiteCrawlService {
     });
   }
 
+  /** Removes a source whose pages were never read. */
+  deleteSource(workspaceId: WorkspaceId, sourceId: string): Promise<void> {
+    return this.repo.deleteSource(workspaceId, sourceId);
+  }
+
   /** Paid plans only; anyone can turn it off. */
   async setSchedule(workspaceId: WorkspaceId, sourceId: string, every: SiteCrawlEvery): Promise<SiteSourceView> {
     if (every !== 'off') {

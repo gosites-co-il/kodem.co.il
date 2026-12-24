@@ -15,6 +15,13 @@ describe('decideOutcome', () => {
     ['missing and disallowed pages do not count', 'replace', 4,
       [...failures(1), ...failures(5, 'not_found'), ...failures(5, 'robots_disallowed')], true, 'publish'],
   ] as const)('%s', (_name, mode, succeeded, failed, hasActivePages, expected) => {
-    expect(decideOutcome({ mode, succeeded, failures: [...failed], hasActivePages })).toBe(expected);
+    expect(decideOutcome({ mode, succeeded, failures: [...failed], gone: 0, hasActivePages })).toBe(expected);
+  });
+
+  it('publishes that the only pages it added to are gone, but never empties a site over it', () => {
+    const only = { succeeded: 0, failures: [], gone: 1, hasActivePages: true };
+    expect(decideOutcome({ ...only, mode: 'merge' })).toBe('publish');
+    expect(decideOutcome({ ...only, mode: 'replace' })).toBe('fail');
+    expect(decideOutcome({ ...only, mode: 'merge', failures: failures(1) })).toBe('fail');
   });
 });

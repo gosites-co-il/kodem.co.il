@@ -38,6 +38,20 @@ describe('readPageKnowledge', () => {
     expect(found?.knowledge.paymentMethods[0].value).toBe('ביט');
   });
 
+  it('keeps the complete items of a reply that was cut', async () => {
+    const reply = '```json\n{"services":["צבע"],"pricing":[{"item":"א \\"}] ","priceFrom":80,"page":1},{"item":"ב","priceFrom":90,"page":2},{"item":"ג","pri';
+    const found = await readPageKnowledge(PAGES, answering(reply).llm);
+    expect(found?.complete).toBe(false);
+    expect(found?.services).toEqual(['צבע']);
+    expect(found?.knowledge.pricing.map(({ value }) => value.item)).toEqual(['א "}]', 'ב']);
+  });
+
+  it('says that a whole reply is complete, and finds nothing in one that is not JSON', async () => {
+    expect((await readPageKnowledge(PAGES, answering({ services: ['צבע'] }).llm))?.complete).toBe(true);
+    expect(await readPageKnowledge(PAGES, answering('{"services":["צב').llm)).toBeNull();
+    expect(await readPageKnowledge(PAGES, answering('לא מצאתי').llm)).toBeNull();
+  });
+
   it('keeps an upper price only when it is above the lower one', async () => {
     const price = (item: string, priceFrom: number, priceTo?: number) => ({ item, priceFrom, priceTo, page: 1 });
     const { llm } = answering({ pricing: [price('a', 1490, 0), price('b', 390, 390), price('c', 100, 200), price('d', 50)] });

@@ -40,7 +40,7 @@ export async function discoverPages(
     let hasSitemap = false;
 
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      const page = URL.canParse(next) && bytesLeft > 0 ? await fetcher.fetchPage(next, signal, bytesLeft) : null;
+      const page = URL.canParse(next) && bytesLeft > 0 ? await fetcher.fetchPage(next, signal, { maxBytes: bytesLeft }) : null;
       const sitemap = page?.ok ? parseSitemap(page.body) : null;
       if (!page?.ok || !sitemap) {
         complete = false;

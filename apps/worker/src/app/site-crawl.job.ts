@@ -2,6 +2,8 @@ import { BeforeApplicationShutdown, Injectable, Logger, OnModuleInit } from '@ne
 import { SiteCrawlRunner } from '@kodem/platform/site-crawl';
 import { runsJob } from './worker-jobs';
 
+const OTHERS_IDLE_FACTOR = 5;
+
 /** Runs the website crawls. Its instances share the work through the database. */
 @Injectable()
 export class SiteCrawlJob implements OnModuleInit, BeforeApplicationShutdown {
@@ -26,8 +28,11 @@ export class SiteCrawlJob implements OnModuleInit, BeforeApplicationShutdown {
     await Promise.all(this.loops);
   }
 
-  /** Only the first loop looks for work when there is none; it wakes the others. */
-  private async loop(polls: boolean): Promise<void> {
+  /**
+   * When there is no work, the first loop looks for it and wakes the others. They look
+   * too, less often, for when the first one is held up by a slow site.
+   */
+  private async loop(first: boolean): Promise<void> {
     while (!this.shutdown.signal.aborted) {
       let worked = false;
       try {
@@ -36,13 +41,13 @@ export class SiteCrawlJob implements OnModuleInit, BeforeApplicationShutdown {
         this.logger.error(`Crawl step failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (worked) this.wakeAll();
-      else if (!this.shutdown.signal.aborted) await this.sleep(polls ? this.idleMs : null);
+      else if (!this.shutdown.signal.aborted) await this.sleep(first ? this.idleMs : this.idleMs * OTHERS_IDLE_FACTOR);
     }
   }
 
-  private sleep(ms: number | null): Promise<void> {
+  private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => {
-      const timer = ms === null ? undefined : setTimeout(() => wake(), ms);
+      const timer = setTimeout(() => wake(), ms);
       const wake = () => {
         clearTimeout(timer);
         this.sleeping.delete(wake);

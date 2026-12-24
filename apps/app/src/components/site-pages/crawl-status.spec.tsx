@@ -9,9 +9,9 @@ const source = (crawl: Partial<SiteCrawlView>): SiteSourceView => ({
     failures: [], errorCode: null, finishedAt: null, analysis: null, ...crawl,
   },
 });
-const show = (crawl: Partial<SiteCrawlView>, canEdit = true) => {
-  const actions = { onCancel: jest.fn(), onPublish: jest.fn() };
-  const { container } = render(<CrawlStatus source={source(crawl)} canEdit={canEdit} busy={false} {...actions} />);
+const show = (crawl: Partial<SiteCrawlView>, canEdit = true, lastCrawledAt: string | null = null) => {
+  const actions = { onCancel: jest.fn(), onPublish: jest.fn(), onRemove: jest.fn() };
+  const { container } = render(<CrawlStatus source={{ ...source(crawl), lastCrawledAt }} canEdit={canEdit} busy={false} {...actions} />);
   return { ...actions, container };
 };
 afterEach(cleanup);
@@ -42,6 +42,19 @@ describe('CrawlStatus', () => {
     show({ status: 'failed', errorCode: 'no_pages_succeeded', failures: [{ url: 'https://site.co.il/', reason: 'bot_challenge' }] });
     expect(screen.getByText(/האתר חסם את הסורק שלנו/)).toBeTruthy();
     expect(screen.getByRole('link').getAttribute('href')).toBe('https://kodem.co.il/bot');
+  });
+
+  it('lets the owner remove a site that was never read', () => {
+    const failed = { status: 'failed', errorCode: 'no_pages_succeeded' } as const;
+    const { onRemove } = show(failed);
+    fireEvent.click(screen.getByRole('button', { name: 'הסרה מהרשימה' }));
+    expect(onRemove).toHaveBeenCalledWith('s');
+    cleanup();
+    show(failed, false);
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+    show(failed, true, '2026-12-01T00:00:00Z');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('follows the analysis of the content', () => {

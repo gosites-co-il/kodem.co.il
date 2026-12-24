@@ -35,7 +35,9 @@ function setup(options: {
     name: options.stub ? 'stub' : 'test',
     complete: async (messages) => {
       const titles = (JSON.parse(messages[1].content) as { title: string }[]).map((item) => item.title);
-      return JSON.stringify(options.reply?.(titles) ?? { faqs: titles.map((title, i) => ({ question: title, answer: 'כן', page: i + 1 })) });
+      const reply = options.reply?.(titles);
+      if (typeof reply === 'string') return reply;
+      return JSON.stringify(reply ?? { faqs: titles.map((title, i) => ({ question: title, answer: 'כן', page: i + 1 })) });
     },
   };
   const service = new SiteAnalysisService({
@@ -179,6 +181,16 @@ describe('SiteAnalysisService', () => {
     const t = setup({ pages: [page('about')], reply: () => [] });
     expect(await t.analyze()).toBe('failed');
     expect(t.profile()?.version).toBe(1);
+  });
+
+  it('keeps the facts of a reply that was cut in the middle, and says that some are missing', async () => {
+    const t = setup({
+      pages: [page('faq')],
+      profile: { knowledge: { ...emptyBusinessKnowledge(), faqs: [fact({ question: 'ישן', answer: 'כן' }, { sourceUrl: `${HOME}faq` })] } },
+      reply: () => '{"faqs":[{"question":"חדש","answer":"כן","page":1},{"question":"חת',
+    });
+    expect(await t.analyze()).toBe('partial');
+    expect(questions(t.knowledge()).sort()).toEqual(['חדש', 'ישן']);
   });
 
   it('tries again after a passing AI failure, and counts the call once', async () => {

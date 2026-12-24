@@ -9,9 +9,14 @@ export function decideOutcome(input: {
   mode: SiteCrawlMode;
   succeeded: number;
   failures: SitePageFailure[];
+  /** Pages verified as gone from the site. */
+  gone: number;
   hasActivePages: boolean;
 }): CrawlOutcome {
-  if (input.succeeded === 0) return 'fail';
+  if (input.succeeded === 0) {
+    // In replace mode this would turn off every other page.
+    return input.mode === 'merge' && input.gone > 0 && input.failures.length === 0 ? 'publish' : 'fail';
+  }
   if (input.mode === 'merge' || !input.hasActivePages) return 'publish';
   const failed = input.failures.filter((failure) => !NOT_COUNTED.has(failure.reason)).length;
   const rate = input.succeeded / (input.succeeded + failed);

@@ -87,7 +87,8 @@ export interface UrlJob {
   id: string;
   crawl: CrawlJob;
   url: string;
-  kind: 'page' | 'gone_check';
+  /** 'unlisted' is a chosen active page that the site no longer lists. */
+  kind: 'page' | 'unlisted' | 'gone_check';
   /** Identifies this claim: an answer from an older claim is ignored. */
   attempt: number;
 }
@@ -109,6 +110,8 @@ export type UrlResult = { page: CollectedPage } | { failure: SiteFailureReason }
 export interface SettledCrawl {
   succeeded: number;
   failures: SitePageFailure[];
+  /** Pages verified as gone from the site. */
+  gone: number;
   hasActivePages: boolean;
 }
 
@@ -174,8 +177,11 @@ export class SiteCrawlRepository {
       });
       if (existing) return this.sourceView(tx, existing);
       if (kind === 'external_page') {
-        const count = await tx.siteSource.count({ where: { workspaceId, kind } });
-        if (count >= SITE_CRAWL_LIMITS.maxExternalSources) throw new SiteSourceLimitError();
+        const count = () => tx.siteSource.count({ where: { workspaceId, kind } });
+        if ((await count()) >= SITE_CRAWL_LIMITS.maxExternalSources) {
+          await removeUnread(tx, workspaceId);
+          if ((await count()) >= SITE_CRAWL_LIMITS.maxExternalSources) throw new SiteSourceLimitError();
+        }
       }
       const created = await tx.siteSource.create({
         data: { id: `ssrc_${crypto.randomUUID()}`, workspaceId, kind, baseUrl, host },
@@ -194,6 +200,24 @@ export class SiteCrawlRepository {
     const row = await this.db.siteSource.findFirst({ where: { id: sourceId, workspaceId } });
     if (!row) throw new SiteCrawlNotFoundError();
     return toStringList(row.excludedUrls);
+  }
+
+  /** Removes a source that was never read. One with pages goes away with its pages. */
+  async deleteSource(workspaceId: WorkspaceId, sourceId: string): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+      const source = await tx.siteSource.findFirst({ where: { id: sourceId, workspaceId } });
+      if (!source) throw new SiteCrawlNotFoundError();
+      const { count } = await tx.siteSource.deleteMany({ where: { id: sourceId, workspaceId, ...UNREAD } });
+      if (count === 0) throw new SiteCrawlStateError('in use');
+      await saveEvent(tx, workspaceId, 'setup.site_source.deleted', { sourceId });
+    }, TX);
+  }
+
+  /** The pages the website had when the owner last chose. Null before the first crawl. */
+  async knownUrls(workspaceId: WorkspaceId, sourceId: string): Promise<string[] | null> {
+    const row = await this.db.siteKnownUrls.findFirst({ where: { sourceId, workspaceId } });
+    return row && toStringList(row.urls);
   }
 
   async setSchedule(
@@ -318,14 +342,21 @@ export class SiteCrawlRepository {
 
   async queueUrls(
     job: CrawlJob,
-    input: { goneChecks: string[]; discoveryComplete: boolean; discoveredCount: number },
+    input: {
+      goneChecks: string[];
+      /** Chosen active pages that the site no longer lists. */
+      unlisted: string[];
+      discoveryComplete: boolean;
+      discoveredUrls: string[];
+    },
   ): Promise<void> {
     await this.db.$transaction(async (tx) => {
       const crawl = await findLockedCrawl(tx, job.workspaceId, job.id);
       if (crawl?.status !== 'running' || crawl.phase !== 'preparing') return;
       const chosen = new Set(job.urls);
+      const unlisted = new Set(input.unlisted);
       const queue = [
-        ...job.urls.map((url) => ({ url, kind: 'page' })),
+        ...job.urls.map((url) => ({ url, kind: unlisted.has(url) ? 'unlisted' : 'page' })),
         ...input.goneChecks.filter((url) => !chosen.has(url)).map((url) => ({ url, kind: 'gone_check' })),
       ];
       await tx.siteCrawlUrl.createMany({
@@ -338,6 +369,7 @@ export class SiteCrawlRepository {
         })),
         skipDuplicates: true,
       });
+      if (job.kind === 'website') await rememberUrls(tx, crawl, input.discoveredUrls);
       await tx.siteCrawl.update({
         where: { id: job.id },
         data: {
@@ -345,7 +377,7 @@ export class SiteCrawlRepository {
           attempts: 0,
           claimedAt: null,
           discoveryComplete: input.discoveryComplete,
-          discoveredCount: input.discoveredCount,
+          discoveredCount: input.discoveredUrls.length,
         },
       });
     }, TX);
@@ -365,6 +397,7 @@ export class SiteCrawlRepository {
     const [candidate] = await tx.$queryRaw<{ id: string }[]>`
       SELECT c."id" FROM "SiteCrawl" c
       WHERE c."status" = 'running' AND c."phase" = 'fetching'
+        AND (c."resumeAt" IS NULL OR c."resumeAt" <= ${NOW})
         AND EXISTS (
           SELECT 1 FROM "SiteCrawlUrl" u WHERE u."crawlId" = c."id"
             AND (u."status" = 'queued' OR (u."status" = 'claimed' AND u."claimedAt" < ${LEASE_START})))
@@ -401,7 +434,7 @@ export class SiteCrawlRepository {
       id: url.id,
       crawl: toJob(crawl),
       url: url.url,
-      kind: url.kind === 'gone_check' ? 'gone_check' : 'page',
+      kind: url.kind as UrlJob['kind'],
       attempt: url.attempts,
     };
   }
@@ -420,6 +453,22 @@ export class SiteCrawlRepository {
       where: claimOf(job),
       data: { status: 'queued', claimedAt: null, attempts: { decrement: 1 } },
     });
+  }
+
+  /** Puts a URL back, and leaves its crawl alone until the site may be read again. */
+  async postponeUrl(job: UrlJob, waitMs: number): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const crawl = await findLockedCrawl(tx, job.crawl.workspaceId, job.crawl.id);
+      if (crawl?.status !== 'running' || crawl.phase !== 'fetching') return;
+      const { count } = await tx.siteCrawlUrl.updateMany({
+        where: claimOf(job),
+        data: { status: 'queued', claimedAt: null, attempts: { decrement: 1 } },
+      });
+      if (count === 0) return;
+      await tx.$executeRaw`
+        UPDATE "SiteCrawl" SET "resumeAt" = ${NOW} + ${Math.round(waitMs)}::float8 * interval '1 millisecond'
+        WHERE "id" = ${crawl.id}`;
+    }, TX);
   }
 
   async completeUrl(job: UrlJob, result: UrlResult): Promise<void> {
@@ -517,7 +566,12 @@ export class SiteCrawlRepository {
         where: { workspaceId, sourceId, status: 'active' },
         select: { id: true },
       });
-      return { succeeded: crawl.savedCount, failures: toFailures(crawl.failures), hasActivePages: active !== null };
+      return {
+        succeeded: crawl.savedCount,
+        failures: toFailures(crawl.failures),
+        gone: toStringList(crawl.goneUrls).length,
+        hasActivePages: active !== null,
+      };
     }, TX);
   }
 
@@ -785,10 +839,13 @@ export class SiteCrawlRepository {
   /**
    * Takes the next turn to call a host and returns how long to wait for it, in
    * milliseconds. All instances share the row, so adding instances or addresses
-   * never raises the pace of a site.
+   * never raises the pace of a site. A turn further away than `maxWaitMs` is not taken.
    */
-  async reserveHostSlot(host: string, minIntervalMs: number): Promise<number> {
+  async reserveHostSlot(host: string, minIntervalMs: number, maxWaitMs = Infinity): Promise<number> {
     const min = Math.round(minIntervalMs);
+    const near = Number.isFinite(maxWaitMs)
+      ? Prisma.sql`WHERE slot."nextAt" <= ${NOW} + ${Math.round(maxWaitMs)}::float8 * interval '1 millisecond'`
+      : Prisma.empty;
     const [row] = await this.db.$queryRaw<{ waitMs: number }[]>`
       INSERT INTO "SiteHostSlot" AS slot ("host", "nextAt", "intervalMs", "goodStreak", "createdAt", "updatedAt")
       VALUES (${host}, ${NOW} + GREATEST(1000, ${min}::int) * interval '1 millisecond', 1000, 0, ${NOW}, ${NOW})
@@ -799,7 +856,13 @@ export class SiteCrawlRepository {
           CASE WHEN slot."nextAt" < ${NOW} - interval '1 hour' THEN 1000 ELSE slot."intervalMs" END,
           ${min}::int) * interval '1 millisecond',
         "updatedAt" = ${NOW}
+      ${near}
       RETURNING (EXTRACT(EPOCH FROM ("nextAt" - ${NOW})) * 1000 - GREATEST("intervalMs", ${min}::int))::float8 AS "waitMs"`;
+    if (!row) {
+      const [taken] = await this.db.$queryRaw<{ waitMs: number }[]>`
+        SELECT (EXTRACT(EPOCH FROM ("nextAt" - ${NOW})) * 1000)::float8 AS "waitMs" FROM "SiteHostSlot" WHERE "host" = ${host}`;
+      return Math.max(maxWaitMs + 1, Math.round(taken?.waitMs ?? 0));
+    }
     return Math.max(0, Math.round(row.waitMs));
   }
 
@@ -879,7 +942,7 @@ export class SiteCrawlRepository {
     if (row.quotaConsumed !== null) return mapSiteCrawlRow(row);
     const groups = await db.siteCrawlUrl.groupBy({
       by: ['status'],
-      where: { workspaceId: row.workspaceId, crawlId: row.id, kind: 'page' },
+      where: { workspaceId: row.workspaceId, crawlId: row.id, kind: { not: 'gone_check' } },
       _count: true,
     });
     const count = (status: string) => groups.find((group) => group.status === status)?._count ?? 0;
@@ -907,6 +970,37 @@ export class SiteCrawlRepository {
  */
 async function lockWorkspace(tx: Tx, workspaceId: WorkspaceId): Promise<void> {
   await tx.$queryRaw`SELECT "id" FROM "Workspace" WHERE "id" = ${workspaceId} FOR NO KEY UPDATE`;
+}
+
+/** A source that no crawl ever took pages from, and none is trying to. */
+const UNREAD = {
+  pages: { none: {} },
+  crawls: { none: { status: { in: ['pending', 'running', 'awaiting_approval', 'done'] } } },
+} satisfies Prisma.SiteSourceWhereInput;
+
+/** External pages that were tried and never read, or added long ago and never tried. */
+async function removeUnread(tx: Tx, workspaceId: WorkspaceId): Promise<void> {
+  const unread = await tx.siteSource.findMany({
+    where: {
+      workspaceId,
+      kind: 'external_page',
+      AND: [UNREAD, { OR: [{ crawls: { some: {} } }, { createdAt: { lt: new Date(Date.now() - 60 * 60_000) } }] }],
+    },
+    select: { id: true },
+  });
+  for (const { id } of unread) {
+    await tx.siteSource.delete({ where: { id } });
+    await saveEvent(tx, workspaceId, 'setup.site_source.deleted', { sourceId: id });
+  }
+}
+
+/** After an owner's crawl all pages count as seen; after a scheduled one, only those it took. */
+async function rememberUrls(tx: Tx, crawl: CrawlRow, discovered: string[]): Promise<void> {
+  const { sourceId, workspaceId } = crawl;
+  const row = await tx.siteKnownUrls.findUnique({ where: { sourceId } });
+  const seen = row && crawl.requestedBy === null ? toStringList(crawl.urls) : [...toStringList(crawl.urls), ...discovered];
+  const urls = [...new Set([...toStringList(row?.urls), ...seen])];
+  await tx.siteKnownUrls.upsert({ where: { sourceId }, create: { sourceId, workspaceId, urls }, update: { urls } });
 }
 
 /** For an id that already passed a workspace check, or that the queue itself picked. */
@@ -961,7 +1055,7 @@ async function charge(tx: Tx, crawl: CrawlRow): Promise<CrawlRow> {
   const saved = await tx.siteCrawlPage.count({ where: { ...where, status: 'staged' } });
   const queue = await tx.siteCrawlUrl.findMany({ where, orderBy: { id: 'asc' } });
   const failures = queue
-    .filter((row) => row.kind === 'page' && row.status === 'failed')
+    .filter((row) => row.kind !== 'gone_check' && row.status === 'failed')
     .map((row) => ({ url: row.url, reason: row.reason ?? 'network' }));
 
   if (saved > 0) {

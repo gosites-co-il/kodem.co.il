@@ -142,6 +142,7 @@ export default function SitePagesPage() {
           busy={busy}
           onCancel={(crawlId) => void act(() => api.cancelSiteCrawl(crawlId))}
           onPublish={(crawlId) => void act(() => api.publishSiteCrawl(crawlId))}
+          onRemove={(sourceId) => void act(() => api.deleteSiteSource(sourceId))}
         />
       ))}
       {view && groups.length === 0 ? (

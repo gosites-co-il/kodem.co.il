@@ -1,5 +1,5 @@
 import type { SafeFetchOptions, SafeFetchResult } from '@kodem/engines/discovery';
-import { KODEM_BOT_USER_AGENT, SiteFetcher } from './site-fetcher';
+import { HostBusyError, KODEM_BOT_USER_AGENT, SiteFetcher } from './site-fetcher';
 
 type Answer = Partial<{ status: number; body: string; headers: Record<string, string>; to: string; tookMs: number }> | { fail: string };
 const HOME = 'https://site.co.il/';
@@ -8,6 +8,7 @@ const long = `<p>${'מילה '.repeat(200)}</p>`;
 function setup(answers: Record<string, Answer | Answer[]>, minIntervalMs = 500) {
   const requests: string[] = [];
   const slots: [string, number][] = [];
+  const turns: number[] = [];
   const reports: unknown[] = [];
   const waits: number[] = [];
   const agents = new Set<string | undefined>();
@@ -16,7 +17,10 @@ function setup(answers: Record<string, Answer | Answer[]>, minIntervalMs = 500) 
     minIntervalMs,
     now: () => now,
     sleep: async (ms) => void waits.push(ms),
-    reserveHostSlot: async (host, min) => slots.push([host, min]),
+    reserveHostSlot: async (host, min) => {
+      slots.push([host, min]);
+      return turns.shift() ?? slots.length;
+    },
     reportHost: async (host, report) => void reports.push([host, report]),
     fetch: async (url: string, options: SafeFetchOptions): Promise<SafeFetchResult> => {
       requests.push(url);
@@ -34,7 +38,7 @@ function setup(answers: Record<string, Answer | Answer[]>, minIntervalMs = 500) 
     },
   });
   const signal = new AbortController().signal;
-  return { fetcher, requests, slots, reports, waits, agents, get: (url: string) => fetcher.fetchPage(url, signal) };
+  return { fetcher, turns, requests, slots, reports, waits, agents, get: (url: string) => fetcher.fetchPage(url, signal) };
 }
 
 describe('SiteFetcher robots.txt', () => {
@@ -139,6 +143,30 @@ describe('SiteFetcher requests', () => {
     const t = setup({ [`${HOME}robots.txt`]: { body: 'User-agent: *\nCrawl-delay: 4' } });
     await t.get(HOME);
     expect(t.slots[1]).toEqual(['site.co.il', 4000]);
+  });
+
+  describe('for a caller that does not wait long', () => {
+    const read = (t: ReturnType<typeof setup>) => t.fetcher.fetchPage(HOME, new AbortController().signal, { patient: false });
+
+    it('says how long the site has to be left alone', async () => {
+      const t = setup({});
+      t.turns.push(1, 600_000);
+      await expect(read(t)).rejects.toEqual(new HostBusyError(600_000));
+      expect(t.requests).toEqual([`${HOME}robots.txt`]);
+      expect(t.waits).toEqual([1]);
+    });
+
+    it('still waits for the next step of a page it started, up to a minute or so', async () => {
+      const t = setup({ [HOME]: { to: '/a' } });
+      t.turns.push(1, 1, 60_000);
+      expect(await read(t)).toMatchObject({ ok: true, url: `${HOME}a` });
+      const slow = setup({ [HOME]: { to: '/a' } });
+      slow.turns.push(1, 1, 600_000);
+      expect(await read(slow)).toEqual({ ok: false, reason: 'rate_limited' });
+      const limited = setup({ [HOME]: { status: 429 } });
+      limited.turns.push(1, 1, 600_000);
+      expect(await read(limited)).toEqual({ ok: false, reason: 'rate_limited' });
+    });
   });
 
   it('stops waiting when it is told to', async () => {

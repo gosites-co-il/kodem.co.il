@@ -10,9 +10,13 @@ export interface PageKnowledge {
   /** Every item is unapproved, and says which page it came from. */
   knowledge: BusinessKnowledge;
   services: string[];
+  /** False when the reply was cut, so that some facts are missing. */
+  complete: boolean;
 }
 
 const CONFIDENCE = 0.7;
+/** Room for the price list and the questions of a rich batch. */
+const MAX_REPLY_TOKENS = 8000;
 
 const PAGE_KNOWLEDGE_PROMPT = `אתה קורא דפים מאתר של עסק ומוציא מהם עובדות, שנציג של העסק יוכל לענות מהן ללקוחות.
 
@@ -48,9 +52,10 @@ export async function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider)
       { role: 'system', content: PAGE_KNOWLEDGE_PROMPT },
       { role: 'user', content: JSON.stringify(pages.map(({ title, text }, index) => ({ page: index + 1, title, text }))) },
     ],
-    { model: 'fast', temperature: 0, maxTokens: 4000 },
+    { model: 'fast', temperature: 0, maxTokens: MAX_REPLY_TOKENS },
   );
-  const found = extractJson(reply);
+  const whole = extractJson(reply);
+  const found = isRecord(whole) ? whole : extractJson(closeCutJson(reply));
   if (!isRecord(found)) return null;
 
   // Only these fields are taken, and the model decides neither their source nor their approval.
@@ -61,6 +66,7 @@ export async function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider)
   const list = (raw: unknown) => (Array.isArray(raw) ? raw : []);
   const text = (raw: unknown) => fact(raw, isRecord(raw) ? raw['value'] : raw);
   return {
+    complete: found === whole,
     knowledge: parseBusinessKnowledge({
       openingHours: fact(found['openingHours']),
       serviceAreas: list(found['serviceAreas']).map(text),
@@ -72,6 +78,27 @@ export async function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider)
     }),
     services: list(found['services']).flatMap((name) => (typeof name === 'string' && name.trim() ? [name.trim()] : [])),
   };
+}
+
+/** Ends a reply that stopped in the middle after its last complete object or list. */
+function closeCutJson(reply: string): string {
+  const start = reply.indexOf('{');
+  const open: string[] = [];
+  let inText = false;
+  let closed = '';
+  for (let i = Math.max(0, start); start >= 0 && i < reply.length; i += 1) {
+    const char = reply[i];
+    if (inText) {
+      if (char === '\\') i += 1;
+      else if (char === '"') inText = false;
+    } else if (char === '"') inText = true;
+    else if (char === '{' || char === '[') open.push(char === '{' ? '}' : ']');
+    else if (char === '}' || char === ']') {
+      open.pop();
+      closed = reply.slice(start, i + 1) + [...open].reverse().join('');
+    }
+  }
+  return closed;
 }
 
 /** Models fill a missing upper price with 0, or repeat the price. */

@@ -19,7 +19,7 @@ describe('nextCrawlAt', () => {
 });
 
 describe('scheduledUrls', () => {
-  const input = { active: [`${HOME}blog/1`, `${HOME}services`], discovered: [], excluded: [], remaining: 100, maxPages: 100 };
+  const input = { active: [`${HOME}blog/1`, `${HOME}services`], discovered: [], known: [] as string[] | null, excluded: [], remaining: 100, maxPages: 100 };
 
   it('takes business pages first when the quota is short', () => {
     expect(scheduledUrls({ ...input, remaining: 1 })).toEqual([`${HOME}services`]);
@@ -32,6 +32,17 @@ describe('scheduledUrls', () => {
     expect(scheduledUrls({ ...input, discovered, excluded: [`${HOME}about`] }).sort()).toEqual(
       [`${HOME}blog/1`, `${HOME}contact`, `${HOME}services`],
     );
+  });
+
+  it('leaves out pages the owner already saw and did not choose', () => {
+    const discovered = [`${HOME}product/1`, `${HOME}product/2`];
+    expect(scheduledUrls({ ...input, active: [HOME], discovered, known: [HOME, `${HOME}product/1`] }).sort()).toEqual([HOME, `${HOME}product/2`]);
+    expect(scheduledUrls({ ...input, active: [HOME], discovered, known: null })).toEqual([HOME]);
+  });
+
+  it('adds 20 new pages at most in one round', () => {
+    const discovered = Array.from({ length: 900 }, (_, i) => `${HOME}product/${i}`);
+    expect(scheduledUrls({ ...input, active: [HOME], discovered, maxPages: 1000, remaining: 1000 })).toHaveLength(21);
   });
 });
 
@@ -49,7 +60,7 @@ function setup(options: {
     repo: {
       claimDueSource: async () => due, moveSchedule, createCrawl,
       activeUrls: async () => options.active ?? [`${HOME}services`],
-      excludedUrls: async () => [], pagesUsed: async () => options.used ?? 0,
+      knownUrls: async () => [`${HOME}services`], excludedUrls: async () => [], pagesUsed: async () => options.used ?? 0,
     } as unknown as SiteCrawlRepository,
     entitlements: {
       resolve: async () => ({ planId: options.planId ?? 'starter' }),

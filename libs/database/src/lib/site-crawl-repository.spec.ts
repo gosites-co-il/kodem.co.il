@@ -84,10 +84,12 @@ const replaceAll = (state: PublishState): PublishPlan => {
       workspaceId: ws, sourceId, requestedBy: USER, mode: 'replace', urls: list, scanners: extra.scanners ?? 2,
       idempotencyKey: extra.key ?? `k${(counter += 1)}`, quota: { limit: extra.limit ?? null, since },
     });
-  const prepare = async (goneChecks: string[] = []): Promise<CrawlJob> => {
+  const prepare = async (
+    goneChecks: string[] = [], extra: { unlisted?: string[]; discoveredUrls?: string[] } = {},
+  ): Promise<CrawlJob> => {
     const job = await repo.claimPreparation();
     if (!job) throw new Error('nothing to prepare');
-    await repo.queueUrls(job, { goneChecks, discoveryComplete: true, discoveredCount: 1 });
+    await repo.queueUrls(job, { goneChecks, unlisted: [], discoveryComplete: true, discoveredUrls: [], ...extra });
     return job;
   };
   const drain = async (result: (job: UrlJob) => Parameters<SiteCrawlRepository['completeUrl']>[1]) => {
@@ -142,9 +144,83 @@ const replaceAll = (state: PublishState): PublishPlan => {
       await expect(source('e5')).rejects.toBeInstanceOf(SiteSourceLimitError);
       await expect(source('e0')).resolves.toMatchObject({ kind: 'external_page' });
     });
+
+    it('gives the place of an external page that was never read to a new one', async () => {
+      for (let i = 0; i < 5; i += 1) {
+        const { id } = await source(`e${i}`);
+        if (i === 0) await crawlAll(id, [`${BASE}e0`], 'h1');
+        else await start(id, [`${BASE}e${i}`]);
+      }
+      await expect(source('e5')).rejects.toBeInstanceOf(SiteSourceLimitError);
+      const open = await db.siteCrawl.findMany({ where: { workspaceId: ws, status: 'pending' } });
+      await repo.cancel(ws, open[0].id);
+      await expect(source('e5')).resolves.toMatchObject({ kind: 'external_page' });
+      expect(await db.siteSource.count({ where: { workspaceId: ws } })).toBe(5);
+      expect(await db.siteSource.count({ where: { id: open[0].sourceId } })).toBe(0);
+    });
+
+    it('removes a source that was never read, and no other', async () => {
+      const { id } = await source();
+      const crawl = await start(id, urls(1));
+      await expect(repo.deleteSource(ws, id)).rejects.toBeInstanceOf(SiteCrawlStateError);
+      await repo.cancel(ws, crawl.id);
+      await expect(repo.deleteSource(await newWorkspace(), id)).rejects.toBeInstanceOf(SiteCrawlNotFoundError);
+      await repo.deleteSource(ws, id);
+      await expect(repo.getSource(ws, id)).rejects.toBeInstanceOf(SiteCrawlNotFoundError);
+      expect(await db.event.count({ where: { workspaceId: ws, type: 'setup.site_source.deleted' } })).toBe(1);
+
+      const read = await source();
+      await crawlAll(read.id, urls(1), 'h1');
+      await expect(repo.deleteSource(ws, read.id)).rejects.toBeInstanceOf(SiteCrawlStateError);
+    });
+  });
+
+  describe('the pages a site had', () => {
+    it('are remembered whole after an owner chose, and page by page after a scheduled crawl', async () => {
+      const { id: sourceId } = await source();
+      expect(await repo.knownUrls(ws, sourceId)).toBeNull();
+      const first = await start(sourceId, urls(1));
+      await prepare([], { discoveredUrls: urls(3) });
+      expect((await repo.knownUrls(ws, sourceId))?.sort()).toEqual(urls(3));
+      await repo.cancel(ws, first.id);
+      await repo.createCrawl({
+        workspaceId: ws, sourceId, requestedBy: null, mode: 'merge', urls: urls(4), scanners: 1, idempotencyKey: 's', quota: { limit: null, since },
+      });
+      await prepare([], { discoveredUrls: urls(6) });
+      expect((await repo.knownUrls(ws, sourceId))?.sort()).toEqual(urls(4));
+      expect(await repo.knownUrls(await newWorkspace(), sourceId)).toBeNull();
+    });
   });
 
   describe('the queue', () => {
+    it('leaves a crawl alone until its site may be read again, and serves the others', async () => {
+      const slow = await start((await source()).id, urls(3));
+      await prepare();
+      const job = await repo.claimUrl();
+      if (!job) throw new Error('nothing to read');
+      await repo.postponeUrl(job, 600_000);
+      expect(await repo.claimUrl()).toBeNull();
+      const other = await start((await source('x')).id, [`${BASE}x`]);
+      await prepare();
+      expect((await repo.claimUrl())?.crawl.id).toBe(other.id);
+      await db.siteCrawl.update({ where: { id: slow.id }, data: { resumeAt: minutesAgo(1) } });
+      expect(await repo.claimUrl()).toMatchObject({ url: job.url, attempt: 1 });
+    });
+
+    it('counts a chosen page that is gone as neither read nor failed', async () => {
+      const { id: sourceId } = await source();
+      const list = urls(3);
+      await crawlAll(sourceId, list, 'h1');
+      const crawl = await start(sourceId, list);
+      await prepare([], { unlisted: [list[2]] });
+      await drain((job) => (job.kind === 'unlisted' ? { gone: true } : { page: collected(job.url, 'h1') }));
+      const job = await repo.claimFinish();
+      if (!job) throw new Error('nothing to finish');
+      expect(await repo.settle(job, { duplicateIds: [] })).toMatchObject({ succeeded: 2, failures: [], gone: 1 });
+      await repo.publish(ws, crawl.id, 'running', replaceAll);
+      expect((await repo.listPages(ws)).pages.map((page) => page.status)).toEqual(['active', 'active', 'absent']);
+    });
+
     it('hands out as many pages as the crawl has scanners', async () => {
       await start((await source()).id, urls(10), { scanners: 4 });
       await prepare();
@@ -269,7 +345,7 @@ const replaceAll = (state: PublishState): PublishPlan => {
       const staged = await repo.stagedPages(job);
       const first = await repo.settle(job, { duplicateIds: [staged[0].id] });
       expect(await repo.settle(job, { duplicateIds: [] })).toEqual(first);
-      expect(first).toEqual({ succeeded: 2, failures: [], hasActivePages: false });
+      expect(first).toEqual({ succeeded: 2, failures: [], gone: 0, hasActivePages: false });
       expect(await db.usageEvent.findMany({ where: { workspaceId: ws }, select: { metric: true, quantity: true } })).toEqual([
         { metric: 'site_pages', quantity: 3 },
       ]);
@@ -415,15 +491,18 @@ const replaceAll = (state: PublishState): PublishPlan => {
     const other = await newWorkspace();
     expect(await repo.getPage(other, page.id)).toBeNull();
     expect(await repo.listPages(other)).toEqual({ sources: [], pages: [] });
-    for (const attempt of [
+    const attempts = await Promise.allSettled<unknown>([
       repo.getCrawl(other, crawlId), repo.cancel(other, crawlId), repo.deletePage(other, page.id),
       repo.excludedUrls(other, id), repo.publish(other, crawlId, 'running', replaceAll),
       repo.createCrawl({
         workspaceId: other, sourceId: id, requestedBy: USER, mode: 'replace', urls: urls(1), scanners: 1,
         idempotencyKey: 'x', quota: { limit: null, since },
       }),
-    ]) {
-      await expect(attempt).rejects.toBeInstanceOf(SiteCrawlNotFoundError);
+      repo.deleteSource(other, id),
+    ]);
+    expect(attempts).toHaveLength(7);
+    for (const attempt of attempts) {
+      expect(attempt).toMatchObject({ status: 'rejected', reason: expect.any(SiteCrawlNotFoundError) });
     }
   });
 
@@ -436,6 +515,13 @@ const replaceAll = (state: PublishState): PublishPlan => {
       starts.sort((a, b) => a - b);
       for (let i = 1; i < 10; i += 1) expect(starts[i] - starts[i - 1]).toBeGreaterThan(900);
       expect(starts[9]).toBeLessThan(12_000);
+    });
+
+    it('takes no turn that is further away than the caller waits', async () => {
+      await repo.reserveHostSlot('h.co.il', 60_000);
+      const wait = await repo.reserveHostSlot('h.co.il', 60_000, 10_000);
+      expect(wait).toBeGreaterThan(55_000);
+      expect(await repo.reserveHostSlot('h.co.il', 60_000)).toBeLessThanOrEqual(wait);
     });
 
     it('makes everybody wait after a 429, and slows down', async () => {

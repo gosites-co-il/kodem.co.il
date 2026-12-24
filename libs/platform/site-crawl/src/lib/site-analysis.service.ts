@@ -126,6 +126,12 @@ export class SiteAnalysisService {
         }
         add(facts.knowledge);
         found.services.push(...facts.services);
+        if (!facts.complete) {
+          // What these pages suggested before may be in the part that is missing, so it stays.
+          unread += batch.length;
+          logUnread(job, batch, 'the reply was cut');
+          continue;
+        }
         for (const page of batch) found.read.website.add(page.url);
       } catch (error) {
         if (shutdown.aborted) return null;

@@ -22,13 +22,14 @@ function setup(options: { planId?: string; kind?: 'website' | 'external_page'; e
   const createCrawl = jest.fn(async (input: Parameters<SiteCrawlRepository['createCrawl']>[0]) => ({ id: 'c', ...input }));
   const upsertSource = jest.fn(async (input: Parameters<SiteCrawlRepository['upsertSource']>[0]) => ({ ...source, ...input }));
   const setSchedule = jest.fn(async () => undefined);
+  const deleteSource = jest.fn(async () => undefined);
   const repo = {
     createCrawl, upsertSource,
     getSource: async () => source,
     excludedUrls: async () => options.excluded ?? [],
     listPages: async () => ({ sources: [source], pages: [] }),
     pagesUsed: async () => 7,
-    setSchedule,
+    setSchedule, deleteSource,
   } as unknown as SiteCrawlRepository;
   const service = new SiteCrawlService({
     repo,
@@ -41,9 +42,17 @@ function setup(options: { planId?: string; kind?: 'website' | 'external_page'; e
   });
   const start = (urls: string[], mode: 'replace' | 'merge' = 'replace') =>
     service.start(WS, USER, { sourceId: 'src', urls, mode, idempotencyKey: 'key' });
-  return { service, start, createCrawl, upsertSource, setSchedule };
+  return { service, start, createCrawl, upsertSource, setSchedule, deleteSource };
 }
 const pages = (count: number) => Array.from({ length: count }, (_, i) => `${HOME}p${i}`);
+
+describe('SiteCrawlService.deleteSource', () => {
+  it('removes the source from its own workspace', async () => {
+    const { service, deleteSource } = setup();
+    await service.deleteSource(WS, 'src');
+    expect(deleteSource).toHaveBeenCalledWith(WS, 'src');
+  });
+});
 
 describe('SiteCrawlService.start', () => {
   it('allows merge on paid plans only', async () => {

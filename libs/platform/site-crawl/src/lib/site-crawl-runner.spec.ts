@@ -2,7 +2,7 @@ import type { PublishPlan, PublishState, SiteCrawlErrorCode, SiteFailureReason, 
 import { SiteCrawlStateError, type CollectedPage, type CrawlJob, type SiteCrawlRepository, type UrlJob, type UrlResult } from '@kodem/database';
 import { SiteCrawlRunner } from './site-crawl-runner';
 import type { DiscoveryResult } from './site-discovery';
-import type { PageFetch } from './site-fetcher';
+import { HostBusyError, type PageFetch } from './site-fetcher';
 
 const HOME = 'https://site.co.il/';
 const pages = (count: number) => Array.from({ length: count }, (_, i) => `${HOME}p${i}`);
@@ -15,8 +15,9 @@ class MemoryRepo {
   results = new Map<string, UrlResult>();
   staged: (CollectedPage & { id: string })[] = [];
   released: string[] = [];
+  postponed: [string, number][] = [];
   outcome: string[] = [];
-  queued: { goneChecks: string[]; discoveryComplete: boolean } | null = null;
+  queued: { goneChecks: string[]; unlisted: string[]; discoveryComplete: boolean; discoveredUrls: string[] } | null = null;
   plan: PublishPlan | null = null;
   constructor(readonly job: CrawlJob, readonly active: string[] = []) {}
 
@@ -28,11 +29,11 @@ class MemoryRepo {
   async activeUrls() {
     return this.active;
   }
-  async queueUrls(_job: CrawlJob, input: { goneChecks: string[]; discoveryComplete: boolean }) {
+  async queueUrls(_job: CrawlJob, input: NonNullable<MemoryRepo['queued']>) {
     this.queued = input;
     const add = (kind: UrlJob['kind']) => (url: string) =>
       this.queue.push({ status: 'queued', job: { id: url, crawl: this.job, url, kind, attempt: 1 } });
-    this.job.urls.forEach(add('page'));
+    this.job.urls.forEach((url) => add(input.unlisted.includes(url) ? 'unlisted' : 'page')(url));
     input.goneChecks.forEach(add('gone_check'));
   }
   async claimUrl() {
@@ -46,6 +47,9 @@ class MemoryRepo {
   }
   async releaseUrl(job: UrlJob) {
     this.released.push(job.url);
+  }
+  async postponeUrl(job: UrlJob, waitMs: number) {
+    this.postponed.push([job.url, waitMs]);
   }
   async completeUrl(job: UrlJob, result: UrlResult) {
     const item = this.queue.find((row) => row.job === job);
@@ -64,7 +68,8 @@ class MemoryRepo {
   async settle(_job: CrawlJob, { duplicateIds }: { duplicateIds: string[] }) {
     this.staged = this.staged.filter((page) => !duplicateIds.includes(page.id));
     const failures = [...this.results].flatMap(([url, result]) => ('failure' in result ? [{ url, reason: result.failure }] : []));
-    return { succeeded: this.staged.length, failures, hasActivePages: this.active.length > 0 };
+    const gone = [...this.results.values()].filter((result) => 'gone' in result && result.gone).length;
+    return { succeeded: this.staged.length, failures, gone, hasActivePages: this.active.length > 0 };
   }
   async publish(_ws: WorkspaceId, _id: string, from: string, plan: (state: PublishState) => PublishPlan) {
     this.outcome.push(`publish:${from}`);
@@ -141,6 +146,31 @@ describe('SiteCrawlRunner preparing', () => {
     expect(t.repo.queued?.goneChecks).toEqual([]);
   });
 
+  it('treats a chosen active page that the site no longer lists as gone when it is missing', async () => {
+    const t = setup([HOME, `${HOME}old`, `${HOME}typed`], {
+      active: [HOME, `${HOME}old`],
+      found: { urls: [{ url: HOME }], complete: true },
+      fetchPage: async (url) => (url === HOME ? { ok: true, url, status: 200, body: html('x') } : failWith('not_found')),
+    });
+    await t.run();
+    expect(t.repo.results.get(`${HOME}old`)).toEqual({ gone: true });
+    expect(t.repo.results.get(`${HOME}typed`)).toEqual({ failure: 'not_found' });
+  });
+
+  it('only reports a missing page when the list of the site is partial', async () => {
+    const t = setup([`${HOME}old`], {
+      active: [`${HOME}old`], found: { urls: [], complete: false }, fetchPage: async () => failWith('not_found'),
+    });
+    await t.run();
+    expect(t.repo.results.get(`${HOME}old`)).toEqual({ failure: 'not_found' });
+  });
+
+  it('remembers which pages the site had', async () => {
+    const t = setup([HOME], { found: { urls: [{ url: HOME }, { url: `${HOME}a` }], complete: true } });
+    await t.runner().step(new AbortController().signal);
+    expect(t.repo.queued?.discoveredUrls).toEqual([HOME, `${HOME}a`]);
+  });
+
   it('does not discover for an external page', async () => {
     const t = setup([`${HOME}landing`], { kind: 'external_page', active: [`${HOME}landing`] });
     await t.run();
@@ -181,6 +211,13 @@ describe('SiteCrawlRunner reading', () => {
     });
     await t.run();
     expect(t.repo.results.get(`${HOME}p0`)).toEqual({ gone });
+  });
+
+  it('gives the page back when its site has to be left alone for a while', async () => {
+    const t = setup([HOME], { fetchPage: async () => Promise.reject(new HostBusyError(600_000)) });
+    await t.run();
+    expect(t.repo.postponed).toEqual([[HOME, 600_000]]);
+    expect(t.repo.results.size).toBe(0);
   });
 
   it('returns the page to the queue on shutdown, without a failure', async () => {

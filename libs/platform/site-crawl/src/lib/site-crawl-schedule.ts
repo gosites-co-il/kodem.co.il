@@ -13,6 +13,8 @@ const DAY_MS = 24 * 60 * 60_000;
 /** Another instance tries again after this when the one that took the source stopped. */
 const LEASE_MS = 15 * 60_000;
 const DISCOVERY_TIMEOUT_MS = 30_000;
+/** The rest waits for the next round, or for the owner to choose it. */
+const MAX_NEW_PAGES = 20;
 
 /** One calendar month keeps the day, or takes the last day of a shorter month. */
 export function nextCrawlAt(every: SiteCrawlEvery, from: Date): Date | null {
@@ -26,16 +28,20 @@ export function nextCrawlAt(every: SiteCrawlEvery, from: Date): Date | null {
   return next;
 }
 
-/** The known pages and new business pages, business pages first when not all of them fit. */
+/** The active pages and business pages that appeared since the owner chose, business pages first when not all of them fit. */
 export function scheduledUrls(input: {
   active: string[];
   discovered: string[];
+  /** Pages the owner could already choose. Null when that is not known: then nothing is new. */
+  known: string[] | null;
   excluded: string[];
   remaining: number;
   maxPages: number;
 }): string[] {
   const excluded = new Set(input.excluded);
-  const urls = new Set([...input.active, ...input.discovered.filter(isSuggestedPage)].filter((url) => !excluded.has(url)));
+  const seen = new Set([...input.active, ...(input.known ?? input.discovered), ...excluded]);
+  const fresh = input.discovered.filter((url) => !seen.has(url) && isSuggestedPage(url)).slice(0, MAX_NEW_PAGES);
+  const urls = new Set([...input.active.filter((url) => !excluded.has(url)), ...fresh]);
   const business = [...urls].filter(isSuggestedPage);
   const others = [...urls].filter((url) => !isSuggestedPage(url));
   return [...business, ...others].slice(0, Math.max(0, Math.min(input.remaining, input.maxPages)));
@@ -96,8 +102,9 @@ export class SiteCrawlScheduler {
     const remaining = limit === null ? Infinity : limit - (await repo.pagesUsed(workspaceId, period.start));
     if (remaining <= 0) return nextPeriod;
 
-    const [active, excluded, found] = await Promise.all([
+    const [active, known, excluded, found] = await Promise.all([
       repo.activeUrls(source),
+      repo.knownUrls(workspaceId, sourceId),
       repo.excludedUrls(workspaceId, sourceId),
       source.kind === 'website'
         ? this.deps.discover(source.baseUrl, AbortSignal.any([shutdown, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)]))
@@ -105,7 +112,7 @@ export class SiteCrawlScheduler {
     ]);
     if (shutdown.aborted) return now;
     const discovered = found?.urls.map((page) => page.url) ?? [];
-    const urls = scheduledUrls({ active, discovered, excluded, remaining, maxPages: plan.maxPages });
+    const urls = scheduledUrls({ active, discovered, known, excluded, remaining, maxPages: plan.maxPages });
     if (urls.length === 0) return regular;
 
     try {

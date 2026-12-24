@@ -21,12 +21,14 @@ export function CrawlStatus({
   busy,
   onCancel,
   onPublish,
+  onRemove,
 }: {
   source: SiteSourceView;
   canEdit: boolean;
   busy: boolean;
   onCancel: (crawlId: string) => void;
   onPublish: (crawlId: string) => void;
+  onRemove: (sourceId: string) => void;
 }) {
   const { crawl, host } = source;
   if (!crawl) return null;
@@ -93,6 +95,11 @@ export function CrawlStatus({
         </p>
         <FailureList failures={crawl.failures} />
         {blocked ? <BlockedSiteNote /> : null}
+        {canEdit && !source.lastCrawledAt ? (
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRemove(source.id)}>
+            הסרה מהרשימה
+          </Button>
+        ) : null}
       </section>
     );
   }

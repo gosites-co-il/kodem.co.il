@@ -46,6 +46,7 @@ export type EventType =
   | 'setup.site_crawl.failed'
   | 'setup.site_crawl.canceled'
   | 'setup.site_page.deleted'
+  | 'setup.site_source.deleted'
   | 'setup.site_analysis.completed';
 
 export type EventStatus = 'pending' | 'processing' | 'completed' | 'failed';

@@ -1270,6 +1270,10 @@ export const api = {
     });
   },
 
+  deleteSiteSource(sourceId: string) {
+    return request<void>(`/workspace/site-crawl/sources/${sourceId}`, { method: 'DELETE' });
+  },
+
   setSiteSchedule(sourceId: string, every: SiteCrawlEvery) {
     return request<{ source: SiteSourceView }>(`/workspace/site-crawl/sources/${sourceId}/schedule`, {
       method: 'PUT',

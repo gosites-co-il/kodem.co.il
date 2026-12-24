@@ -85,6 +85,13 @@ export class SiteCrawlController {
     return { source: await this.run(this.crawls.setSchedule(context.workspace.id, id, every)) };
   }
 
+  @Delete('sources/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions('workspace.settings.update')
+  async deleteSource(@CurrentContext() context: PlatformContext, @Param('id') id: string): Promise<void> {
+    await this.run(this.crawls.deleteSource(context.workspace.id, id));
+  }
+
   @Get('pages')
   @RequirePermissions('workspace.settings.read')
   pages(@CurrentContext() context: PlatformContext) {

@@ -741,9 +741,23 @@ model SiteSource {
   workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   crawls    SiteCrawl[]
   pages     SiteCrawlPage[]
+  known     SiteKnownUrls?
 
   @@unique([workspaceId, kind, baseUrl])
   @@index([nextCrawlAt])
+}
+
+/// The pages a website had when its owner last chose, so that a scheduled crawl
+/// adds only pages that appeared since. Apart from the source: it can be large.
+model SiteKnownUrls {
+  sourceId    String   @id
+  workspaceId String
+  /// JSON string[].
+  urls        Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  source SiteSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 }
 
 /// A source whose files have to be made equal to its active pages. No relations:
@@ -783,6 +797,8 @@ model SiteCrawl {
   /// Blocked answers in a row; the crawl gives up on the site at the third.
   blockedStreak     Int       @default(0)
   lastServedAt      DateTime?
+  /// Its site asked for a long pause: no page is handed out before this.
+  resumeAt          DateTime?
   /// JSON SitePageFailure[].
   failures          Json      @default("[]")
   /// JSON string[]: pages verified as gone.
@@ -862,7 +878,7 @@ model SiteCrawlUrl {
   workspaceId String
   crawlId     String
   url         String
-  /// "page" | "gone_check".
+  /// "page" | "unlisted" (an active page the site no longer lists) | "gone_check".
   kind        String    @default("page")
   /// "queued" | "claimed" | "done" | "failed" | "gone".
   status      String    @default("queued")

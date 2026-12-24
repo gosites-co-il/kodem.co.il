@@ -28,6 +28,7 @@ export const EVENT_TYPES = {
   SITE_CRAWL_FAILED: 'setup.site_crawl.failed',
   SITE_CRAWL_CANCELED: 'setup.site_crawl.canceled',
   SITE_PAGE_DELETED: 'setup.site_page.deleted',
+  SITE_SOURCE_DELETED: 'setup.site_source.deleted',
   SITE_ANALYSIS_COMPLETED: 'setup.site_analysis.completed',
   CONNECTION_CONNECTED: 'connection.connected',
   CONNECTION_DISCONNECTED: 'connection.disconnected',
