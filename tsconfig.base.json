@@ -27,6 +27,7 @@
       "@kodem/platform/feature-flags": ["libs/platform/feature-flags/src/index.ts"],
       "@kodem/platform/notifications": ["libs/platform/notifications/src/index.ts"],
       "@kodem/platform/usage": ["libs/platform/usage/src/index.ts"],
+      "@kodem/platform/site-crawl": ["libs/platform/site-crawl/src/index.ts"],
       "@kodem/platform/audit": ["libs/platform/audit/src/index.ts"],
       "@kodem/platform/agent": ["libs/platform/agent/src/index.ts"],
       "@kodem/platform/ai": ["libs/platform/ai/src/index.ts"],
