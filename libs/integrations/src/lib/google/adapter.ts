@@ -178,7 +178,7 @@ export class GoogleConnectionAdapter implements ConnectionProviderAdapter {
   }
 
   async disconnect(): Promise<void> {
-    /* Token revoke can be added later; credentials row is deleted by ConnectionService. */
+    /* access is revoked by ProviderAccessService */
   }
 
   async test(): Promise<AdapterConnectResult> {

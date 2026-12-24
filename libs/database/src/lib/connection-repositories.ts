@@ -257,6 +257,35 @@ export class WorkspaceConnectionRepository {
     return row ? (row.workspaceId as WorkspaceId) : null;
   }
 
+  /**
+   * Whether any workspace still holds credentials for this provider account.
+   * Crosses workspaces on purpose, so it answers yes or no and nothing else.
+   */
+  async isExternalAccountInUse(
+    provider: ConnectionProviderId,
+    externalAccountId: string,
+  ): Promise<boolean> {
+    const count = await this.db.workspaceConnection.count({
+      where: { provider, externalAccountId, credential: { isNot: null } },
+    });
+    return count > 0;
+  }
+
+  /** Same question for a WhatsApp Business account, which lives in metadata. */
+  async isWhatsAppAccountInUse(wabaId: string): Promise<boolean> {
+    const count = await this.db.workspaceConnection.count({
+      where: {
+        integrationId: 'whatsapp',
+        credential: { isNot: null },
+        OR: [
+          { externalAccountId: wabaId },
+          { metadata: { contains: `"wabaId":${JSON.stringify(wabaId)}` } },
+        ],
+      },
+    });
+    return count > 0;
+  }
+
   async delete(workspaceId: WorkspaceId, id: string): Promise<boolean> {
     const existing = await this.findById(workspaceId, id);
     if (!existing) return false;

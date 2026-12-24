@@ -2,14 +2,17 @@ import {
   UserId,
   WorkspaceId,
   Member,
+  PLATFORM_WORKSPACE_SLUG,
   SETUP_JOURNEY_VERSION,
   requiresOnboarding,
 } from '@kodem/contracts';
 import {
+  AdminRepository,
   WorkspaceRepository,
   MemberRepository,
   UserRepository,
 } from '@kodem/database';
+import { ProviderAccessService } from '@kodem/platform/connections';
 import { SubscriptionService, EntitlementsService } from '@kodem/platform/subscription';
 import {
   WorkspaceResolver,
@@ -19,6 +22,8 @@ import {
 import { WorkspaceModuleService } from './workspace-module.service';
 
 export class WorkspaceService {
+  private readonly adminRepo = new AdminRepository();
+  private readonly providerAccess = new ProviderAccessService();
   private readonly workspaceRepo = new WorkspaceRepository();
   private readonly memberRepo = new MemberRepository();
   private readonly userRepo = new UserRepository();
@@ -31,6 +36,22 @@ export class WorkspaceService {
     const user = await this.userRepo.findById(userId);
     if (!user) return null;
     return this.resolver.resolveForUser(user);
+  }
+
+  /**
+   * Permanently removes a workspace and all its data. Shared by the admin
+   * screen and the owner's settings page; callers authorize. The audit trail
+   * is removed with the workspace, and Kodem's access at the providers ends.
+   */
+  async deleteWorkspace(id: WorkspaceId): Promise<void> {
+    const existing = await this.workspaceRepo.findById(id);
+    if (!existing) throw new Error('הסביבה לא נמצאה');
+    if (existing.slug === PLATFORM_WORKSPACE_SLUG) {
+      throw new Error('לא ניתן למחוק את סביבת המערכת');
+    }
+    const access = await this.providerAccess.captureWorkspace(id);
+    await this.adminRepo.deleteWorkspace(id);
+    await this.providerAccess.release(access);
   }
 
   async createForOwner(

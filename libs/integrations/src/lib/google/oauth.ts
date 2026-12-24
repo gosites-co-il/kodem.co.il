@@ -285,3 +285,20 @@ export async function fetchGoogleUserInfo(accessToken: string): Promise<{
   };
   return json;
 }
+
+/**
+ * Revoke a user's whole grant to Kodem (either token works; prefer refresh).
+ * A token that is already invalid counts as revoked.
+ */
+export async function revokeGoogleToken(token: string): Promise<void> {
+  const res = await fetch('https://oauth2.googleapis.com/revoke', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.ok) return;
+  const json = (await res.json().catch(() => null)) as { error?: string } | null;
+  if (json?.error === 'invalid_token') return;
+  throw new Error(`Google token revoke failed (${res.status})`);
+}

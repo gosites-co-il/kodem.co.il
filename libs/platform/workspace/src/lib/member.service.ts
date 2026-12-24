@@ -25,6 +25,7 @@ import { AuditService } from '@kodem/platform/audit';
 import { NotificationService, appLink } from '@kodem/platform/notifications';
 import { EntitlementsService } from '@kodem/platform/subscription';
 import { UsageService } from '@kodem/platform/usage';
+import { WorkspaceService } from './workspace.service';
 
 export interface MemberListItem extends Member {
   email: string;
@@ -68,6 +69,7 @@ export class MemberService {
   private readonly inviteRepo = new WorkspaceInviteRepository();
   private readonly workspaceRepo = new WorkspaceRepository();
   private readonly userRepo = new UserRepository();
+  private readonly workspaces = new WorkspaceService();
   private readonly notifications = new NotificationService();
   private readonly audit = new AuditService();
   private readonly entitlements = new EntitlementsService();
@@ -525,6 +527,21 @@ export class MemberService {
       actorId,
       action: 'workspace.deactivated',
     });
+  }
+
+  /** Owner-only: a super admin viewing the workspace has no owner membership. */
+  async deleteWorkspace(
+    workspaceId: WorkspaceId,
+    actorId: UserId,
+  ): Promise<void> {
+    const membership = await this.memberRepo.findByUserAndWorkspace(
+      actorId,
+      workspaceId,
+    );
+    if (membership?.role !== SystemRole.Owner) {
+      throw new Error('רק הבעלים יכולים למחוק את הסביבה');
+    }
+    await this.workspaces.deleteWorkspace(workspaceId);
   }
 
   async listPendingInvites(

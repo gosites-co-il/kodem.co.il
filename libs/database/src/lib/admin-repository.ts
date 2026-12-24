@@ -69,6 +69,8 @@ export class AdminRepository {
       await tx.crmBoardItem.deleteMany({ where: { workspaceId } });
       await tx.crmTask.deleteMany({ where: { workspaceId } });
       await tx.crmLead.deleteMany({ where: { workspaceId } });
+      // Conversation.contact is ON DELETE RESTRICT, and messages cascade from conversations.
+      await tx.conversation.deleteMany({ where: { workspaceId } });
       await tx.crmContact.deleteMany({ where: { workspaceId } });
       await tx.crmBoardColumn.deleteMany({ where: { workspaceId } });
       await tx.crmBoard.deleteMany({ where: { workspaceId } });

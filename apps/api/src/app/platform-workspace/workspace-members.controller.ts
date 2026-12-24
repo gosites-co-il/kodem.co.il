@@ -197,4 +197,28 @@ export class WorkspaceMembersController {
       );
     }
   }
+
+  @Post('delete')
+  @RequirePermissions('workspace.lifecycle.manage')
+  async deleteWorkspace(
+    @CurrentContext() context: PlatformContext,
+    @Body() body: { workspaceId?: string },
+  ) {
+    // The client retries with a refreshed token, which may point at another
+    // workspace. Delete only the one the owner confirmed.
+    if (body?.workspaceId !== context.workspace.id) {
+      throw new BadRequestException('הסביבה הפעילה השתנתה. רעננו ונסו שוב.');
+    }
+    try {
+      await this.members.deleteWorkspace(
+        context.workspace.id as WorkspaceId,
+        context.user.id,
+      );
+      return { ok: true };
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Delete failed',
+      );
+    }
+  }
 }

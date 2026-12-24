@@ -225,7 +225,9 @@ export async function fetchMetaUserInfo(accessToken: string): Promise<{
   // id+name only — avoid requesting email without the email permission
   url.searchParams.set('fields', 'id,name');
   url.searchParams.set('access_token', accessToken);
-  const res = await fetch(url.toString());
+  const res = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`Meta userinfo failed: ${text.slice(0, 200)}`);
@@ -323,6 +325,48 @@ export async function subscribeWhatsAppWaba(
     const text = await res.text();
     throw new Error(
       parseMetaError(res.status, text, 'הרשמה ל-WABA נכשלה'),
+    );
+  }
+}
+
+/** Stop webhook delivery from a customer WABA to the app. */
+export async function unsubscribeWhatsAppWaba(
+  accessToken: string,
+  wabaId: string,
+): Promise<void> {
+  await metaDelete(`${encodeURIComponent(wabaId)}/subscribed_apps`, accessToken);
+}
+
+/**
+ * Remove a user's whole grant to the app. An expired user token cannot do it,
+ * so fall back to the app's own token.
+ */
+export async function revokeMetaUserGrant(input: {
+  userId: string;
+  accessToken: string;
+  client: { clientId: string; clientSecret: string } | null;
+}): Promise<void> {
+  const path = `${encodeURIComponent(input.userId)}/permissions`;
+  try {
+    await metaDelete(path, input.accessToken);
+  } catch (err) {
+    if (!input.client) throw err;
+    await metaDelete(
+      path,
+      `${input.client.clientId}|${input.client.clientSecret}`,
+    );
+  }
+}
+
+async function metaDelete(path: string, accessToken: string): Promise<void> {
+  const res = await fetch(`${META_GRAPH_BASE}/${path}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new Error(
+      parseMetaError(res.status, await res.text(), 'הניתוק מ-Meta נכשל'),
     );
   }
 }

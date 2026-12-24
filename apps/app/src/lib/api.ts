@@ -501,6 +501,13 @@ export const api = {
     });
   },
 
+  deleteWorkspace(workspaceId: string) {
+    return request<{ ok: boolean }>('/workspace/members/delete', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    });
+  },
+
   transferOwnership(toUserId: UserId | string) {
     return request<{ ok: boolean }>('/workspace/members/transfer', {
       method: 'POST',

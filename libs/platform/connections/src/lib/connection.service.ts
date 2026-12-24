@@ -60,7 +60,6 @@ import {
   SHEETS_IMPORT_ROW_HARD_CAP,
   subscribeWhatsAppWaba,
   isTelegramBotToken,
-  telegramDeleteWebhook,
   telegramGetMe,
   telegramSetWebhook,
 } from '@kodem/integrations';
@@ -70,6 +69,7 @@ import {
 } from '@kodem/platform/catalog';
 import { AuditService } from '@kodem/platform/audit';
 import { ConnectionCredentialsStore } from './credentials-store';
+import { ProviderAccessService } from './provider-access.service';
 
 const TOKEN_REFRESH_SKEW_MS = 60_000;
 
@@ -211,6 +211,7 @@ export class ConnectionService {
   private readonly credentials = new ConnectionCredentialRepository();
   private readonly contacts = new CrmContactRepository();
   private readonly store = new ConnectionCredentialsStore();
+  private readonly providerAccess = new ProviderAccessService();
   private readonly eventBus = new KodemEventBus(new PrismaEventStore());
   private readonly audit = new AuditService();
 
@@ -2145,21 +2146,12 @@ export class ConnectionService {
       return { success: false, code: 'error', message: 'Connection not found' };
     }
 
-    if (existing.provider === 'telegram') {
-      const token = await this.telegramBotToken(workspaceId, id);
-      if (token) {
-        try {
-          await telegramDeleteWebhook(token);
-        } catch (err) {
-          console.error('[connections] removing the Telegram webhook failed', err);
-        }
-      }
-    }
-
+    const access = await this.providerAccess.capture([existing]);
     const adapter = getConnectionAdapter(existing.provider);
     await adapter?.disconnect(id);
     await this.credentials.delete(existing.id);
     await this.connections.delete(workspaceId, id);
+    await this.providerAccess.release(access);
 
     await this.eventBus.emit({
       type: EVENT_TYPES.CONNECTION_DISCONNECTED,

@@ -182,12 +182,7 @@ export class AdminService {
   }
 
   async deleteWorkspace(id: WorkspaceId): Promise<void> {
-    const existing = await this.workspaceRepo.findById(id);
-    if (!existing) throw new Error('הסביבה לא נמצאה');
-    if (existing.slug === PLATFORM_WORKSPACE_SLUG) {
-      throw new Error('לא ניתן למחוק את סביבת המערכת');
-    }
-    await this.adminRepo.deleteWorkspace(id);
+    await this.workspaceService.deleteWorkspace(id);
   }
 
   async transferOwnership(

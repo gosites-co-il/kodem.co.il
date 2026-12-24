@@ -4,5 +4,13 @@
   "sourceRoot": "libs/platform/connections/src",
   "projectType": "library",
   "tags": ["scope:platform", "type:feature"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/platform/connections"],
+      "options": {
+        "jestConfig": "libs/platform/connections/jest.config.cts"
+      }
+    }
+  }
 }

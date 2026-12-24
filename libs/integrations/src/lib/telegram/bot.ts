@@ -74,6 +74,12 @@ export async function telegramSetWebhook(
   );
 }
 
+/** The URL Telegram posts this bot's updates to; empty when none is set. */
+export async function telegramGetWebhookUrl(token: string, fetchImpl?: typeof fetch): Promise<string> {
+  const info = await callTelegram<{ url?: string }>(token, 'getWebhookInfo', {}, fetchImpl);
+  return info.url ?? '';
+}
+
 export async function telegramDeleteWebhook(token: string, fetchImpl?: typeof fetch): Promise<void> {
   await callTelegram<boolean>(token, 'deleteWebhook', {}, fetchImpl);
 }
@@ -172,6 +178,6 @@ export const telegramConnectionAdapter: ConnectionProviderAdapter = {
     return { success: false, code: 'error', message: 'Telegram מתחבר עם טוקן של בוט מ-BotFather' };
   },
   async disconnect() {
-    /* the webhook is removed by ConnectionService.disconnect */
+    /* the webhook is removed by ProviderAccessService */
   },
 };

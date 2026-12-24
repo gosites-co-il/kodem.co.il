@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@kodem/design-system/components/ui/card';
+import { DeleteWorkspaceDialog } from '../../../../components/workspace/delete-workspace-dialog';
 import { api, isApiError } from '../../../../lib/api';
 import { can } from '../../../../lib/auth/permissions';
 import { ROUTES } from '../../../../lib/constants';
@@ -134,6 +135,7 @@ export default function WorkspaceSettingsPage() {
   const canReadBilling = can(role, 'workspace.billing.read');
   const canManageBilling = can(role, 'workspace.billing.manage');
   const canLifecycle = can(role, 'workspace.lifecycle.manage');
+  const canDelete = role === 'owner';
 
   const load = useCallback(async () => {
     setError(null);
@@ -159,6 +161,14 @@ export default function WorkspaceSettingsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function deleteWorkspace(workspaceId: string) {
+    await api.deleteWorkspace(workspaceId);
+    // The current token belongs to the deleted workspace; get a new one.
+    await api.refresh();
+    await refreshSession();
+    router.replace(ROUTES.entry);
+  }
 
   const planId = billing?.subscription.planId ?? 'free';
 
@@ -307,6 +317,7 @@ export default function WorkspaceSettingsPage() {
           <CardTitle className="text-base text-destructive">אזור סכנה</CardTitle>
           <CardDescription>
             עזיבה מוציאה אתכם מהסביבה. השבתה סוגרת אותה לכל החברים.
+            {canDelete ? ' מחיקה מסירה אותה ואת כל הנתונים שלה לצמיתות.' : null}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
@@ -342,6 +353,12 @@ export default function WorkspaceSettingsPage() {
             >
               השבתת הסביבה
             </Button>
+          ) : null}
+          {canDelete && workspace ? (
+            <DeleteWorkspaceDialog
+              workspaceName={workspace.name}
+              onDelete={() => deleteWorkspace(workspace.id)}
+            />
           ) : null}
         </CardContent>
       </Card>

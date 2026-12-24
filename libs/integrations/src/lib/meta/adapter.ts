@@ -155,7 +155,7 @@ export class MetaConnectionAdapter implements ConnectionProviderAdapter {
   }
 
   async disconnect(): Promise<void> {
-    /* credentials removed by ConnectionService */
+    /* access is revoked by ProviderAccessService */
   }
 
   async test(): Promise<AdapterConnectResult> {
