@@ -8,7 +8,7 @@
 
 **Tech Stack:** Nx 23, TypeScript strict, NestJS 11, Next.js, Prisma 6 (PostgreSQL), Jest + ts-jest, `htmlparser2` ^10.1.0 (already installed transitively; becomes a direct dependency).
 
-**Spec:** `docs/superpowers/specs/2026-12-24-site-crawl-design.md` (Hebrew, update 6)
+**Spec:** `docs/superpowers/specs/2026-12-24-site-crawl-design.md` (Hebrew, update 7)
 
 ## Global Constraints
 
@@ -20,6 +20,7 @@
 - Blocking: honor `Retry-After` on 429/503 (max 60 s, 10 s without the header), for all scanners of that host together; 2 retries per page. Never evade a block: no proxies, no browser impersonation, no CAPTCHA solving.
 - Host pace is shared by all instances and is per site, never per IP. It starts at 1 request per second, rises after 20 good answers in a row up to the plan's ceiling, and halves on 429, 503 or an answer slower than 3 s. `Crawl-delay` is always honored.
 - Scanners per crawl, which is also the pace ceiling per second / pages per crawl: Free 1 / 30, Starter and Beta 2 / 200, Growth 4 / 1000, Pro 6 / 5000; an unknown plan id gets Free's.
+- Analysis goes through the AI Gateway only, at most Free 1, Starter and Beta 3, Growth 10, Pro 20 calls per crawl. Its results are unverified knowledge the owner approves; verified or removed items are never overwritten. Page text is untrusted input.
 - `robots.txt`: valid → obey; 404 → continue; 403 → stop that host; timeout/5xx → 2 tries, then stop that host.
 - Success rate = succeeded / (succeeded + counted failures). 404, 410 and robots-disallowed are not counted. Replace publishes automatically at ≥ 0.8.
 - Quota metric `site_pages`: pages processed successfully, unchanged pages included. At most 5 external sources per workspace.
@@ -135,16 +136,16 @@ export interface PublishPlan {
   counts: { added: number; changed: number; unchanged: number; absent: number };
 }
 
-export interface SiteSourceView { id: string; kind: SiteSourceKind; baseUrl: string; host: string; lastCrawledAt: string | null; crawl: SiteCrawlView | null }
+export interface SiteSourceView { id: string; kind: SiteSourceKind; baseUrl: string; host: string; lastCrawledAt: string | null; every: SiteCrawlEvery; nextCrawlAt: string | null; crawl: SiteCrawlView | null }
 export interface SiteCrawlView {
   id: string; sourceId: string; status: SiteCrawlStatus; mode: SiteCrawlMode;
   total: number; processed: number; saved: number; failed: number;
-  failures: SitePageFailure[]; errorCode: SiteCrawlErrorCode | null; finishedAt: string | null;
+  failures: SitePageFailure[]; errorCode: SiteCrawlErrorCode | null; finishedAt: string | null; analysis: SiteAnalysisStatus | null;
 }
 export interface SitePageView {
   id: string; sourceId: string; url: string; title: string | null;
   status: 'active' | 'absent'; change: SitePageChange | null;   // null unless from the latest published crawl
-  fetchedAt: string; contentLength: number;
+  fetchedAt: string; contentLength: number; language: string | null;
 }
 export interface SitePageDetail extends SitePageView { text: string }
 export interface SitePagesView {
@@ -155,7 +156,9 @@ export interface DiscoveredPage { url: string; title?: string; suggested: boolea
 export interface SiteDiscoveryView { source: SiteSourceView; pages: DiscoveredPage[]; complete: boolean }
 
 export const SITE_CRAWL_LIMITS = { maxExternalSources: 5, successThreshold: 0.8 } as const;
-export interface SiteCrawlPlan { scanners: number; maxPages: number }
+export type SiteCrawlEvery = 'off' | 'weekly' | 'monthly';
+export type SiteAnalysisStatus = 'pending' | 'running' | 'done' | 'partial' | 'failed';
+export interface SiteCrawlPlan { scanners: number; maxPages: number; aiCalls: number; scheduled: boolean }
 export function siteCrawlPlan(planId: PlanId): SiteCrawlPlan;            // reads SITE_CRAWL_PLANS, unknown → free
 
 // contracts/events.ts
@@ -168,7 +171,7 @@ class PrismaEventStore { constructor(db?: DbClient) }                   // defau
 
 - [ ] **Step 1: Docs.** Add `Site Source` and `Site Crawl` to the glossary, in English and in its existing format, before any code uses them. In `AGENTS.md` and `deploy/azure/README.md`, add `ollama` / `OLLAMA_API_KEY` wherever `AI_SEARCH_PROVIDER` values are listed, using the wording in `.env.example`.
 - [ ] **Step 2: Failing test** in `event-bus.spec.ts`: `emit` saves an event with an `evt` id, `status: 'pending'` and `immutable: true`, then calls subscribers; `createEvent` returns the same shape without calling any.
-- [ ] **Step 3: Implement.** `createEvent` holds the construction now inside `KodemEventBus.emit`, and `emit` calls it. Add the six event types to `EventType` and `EVENT_TYPES` (`SITE_CRAWL_STARTED`, `SITE_CRAWL_COMPLETED`, `SITE_CRAWL_AWAITING_APPROVAL`, `SITE_CRAWL_FAILED`, `SITE_CRAWL_CANCELED`, `SITE_PAGE_DELETED`). The `EventStore` interface does not change.
+- [ ] **Step 3: Implement.** `createEvent` holds the construction now inside `KodemEventBus.emit`, and `emit` calls it. Add the seven event types to `EventType` and `EVENT_TYPES` (`SITE_CRAWL_STARTED`, `SITE_CRAWL_COMPLETED`, `SITE_CRAWL_AWAITING_APPROVAL`, `SITE_CRAWL_FAILED`, `SITE_CRAWL_CANCELED`, `SITE_PAGE_DELETED`, `SITE_ANALYSIS_COMPLETED` = `setup.site_analysis.completed`). The `EventStore` interface does not change.
 - [ ] **Step 4:** Run `CI=true npx nx run-many -t test,lint -p events,contracts,database`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(contracts): site crawl types and transactional events`
 
@@ -184,9 +187,9 @@ class PrismaEventStore { constructor(db?: DbClient) }                   // defau
 
 | Model | Fields |
 |---|---|
-| `SiteSource` | `workspaceId`, `kind`, `baseUrl`, `host`, `status` default `active`, `excludedUrls Json` default `[]`; unique `[workspaceId, kind, baseUrl]` |
-| `SiteCrawl` | `workspaceId`, `sourceId`, `requestedBy`, `status`, `mode`, `idempotencyKey`, `urls Json`, `phase` (`preparing` / `fetching` / `finishing`), `scanners Int`, `blockedStreak Int`, `lastServedAt?`, `failures Json`, `goneUrls Json`, `discoveryComplete Boolean`, `discoveredCount`, `processedCount`, `savedCount`, `failedCount`, `quotaReserved Int`, `quotaConsumed Int?`, `attempts Int`, `claimedAt?`, `startedAt?`, `finishedAt?`, `errorCode?`; unique `[workspaceId, idempotencyKey]`; index `[status, createdAt]` |
-| `SiteCrawlPage` | `workspaceId`, `sourceId`, `crawlId`, `url`, `canonicalUrl?`, `version Int`, `status`, `change?`, `title?`, `text`, `contentHash`, `contentLength`, `httpStatus`, `extractionVersion Int`, `fetchedAt`; unique `[sourceId, url, version]`; indexes `[workspaceId, sourceId, url, status]`, `[workspaceId, crawlId]` |
+| `SiteSource` | `workspaceId`, `kind`, `baseUrl`, `host`, `status` default `active`, `excludedUrls Json` default `[]`, `every` default `off`, `nextCrawlAt?`; unique `[workspaceId, kind, baseUrl]` |
+| `SiteCrawl` | `workspaceId`, `sourceId`, `requestedBy?` (null when scheduled), `status`, `mode`, `idempotencyKey`, `urls Json`, `phase` (`preparing` / `fetching` / `finishing`), `scanners Int`, `blockedStreak Int`, `lastServedAt?`, `failures Json`, `goneUrls Json`, `discoveryComplete Boolean`, `discoveredCount`, `processedCount`, `savedCount`, `failedCount`, `quotaReserved Int`, `quotaConsumed Int?`, `attempts Int`, `claimedAt?`, `startedAt?`, `finishedAt?`, `errorCode?`, `analysisStatus?`, `analysisClaimedAt?`, `analysisAttempts Int`; unique `[workspaceId, idempotencyKey]`; index `[status, createdAt]` |
+| `SiteCrawlPage` | `workspaceId`, `sourceId`, `crawlId`, `url`, `canonicalUrl?`, `version Int`, `status`, `change?`, `title?`, `text`, `contentHash`, `contentLength`, `httpStatus`, `extractionVersion Int`, `language?`, `structuredData Json` default `[]`, `fetchedAt`; unique `[sourceId, url, version]`; indexes `[workspaceId, sourceId, url, status]`, `[workspaceId, crawlId]` |
 | `SiteCrawlUrl` | `workspaceId`, `crawlId`, `url`, `kind` (`page` / `gone_check`), `status` (`queued` / `claimed` / `done` / `failed` / `gone`), `reason?`, `attempts Int`, `claimedAt?`; unique `[crawlId, url]`; index `[crawlId, status]`. Deleted when the crawl settles |
 | `SiteHostSlot` | `host @id`, `nextAt`, `intervalMs` default 1000, `goodStreak` (no workspace: it only paces requests to a host) |
 
@@ -223,7 +226,8 @@ export function parseRobots(text: string, agent: string): RobotsRules;
 export type Sitemap = { kind: 'index' | 'pages'; urls: string[] };
 export function parseSitemap(xml: string): Sitemap | null;
 export const EXTRACTION_VERSION = 1;
-export interface ExtractedPage { title: string | null; text: string; canonicalUrl: string | null; contentHash: string; links: string[] }
+export interface ExtractedPage { title: string | null; text: string; canonicalUrl: string | null; contentHash: string; links: string[]; language: string | null; structuredData: Record<string, unknown>[] }
+export function detectLanguage(text: string, declared: string | null): string | null;
 export function extractPage(html: string, url: string): ExtractedPage;
 ```
 
@@ -233,6 +237,8 @@ export function extractPage(html: string, url: string): ExtractedPage;
   - `parseRobots`: a `KodemBot` group wins over `*`; the longest match wins and Allow wins a tie; `*` and `$` work; empty `Disallow:` allows all; `Sitemap:` lines are collected from anywhere
   - `parseSitemap`: `urlset`, `sitemapindex`, HTML → null; a document with `<!DOCTYPE … SYSTEM "file:///etc/passwd">` returns no file content
   - `extractPage`: keeps h1–h3 as `#`–`###`, paragraphs and lists as `- `, and starts with the meta description; drops `nav`, `header`, `footer`, `script`, `style`, `form`, `noscript` and elements whose class or id contains `cookie`, `comment` or `popup`; `<div id="root"></div>` → `text: ''`; equal text with different whitespace → equal hash
+  - `detectLanguage`: Hebrew text declared `en` → `he`; Hebrew with English product names → `he`; Arabic → `ar`, Cyrillic → `ru`; Latin text declared `fr-FR` → `fr`; Latin without a declaration → `en`; under 20 letters → the declaration or null
+  - `structuredData`: nodes inside `@graph` are found; Organization, LocalBusiness and its subtypes, Product, Service, Offer and FAQPage stay; BreadcrumbList and WebSite are dropped; broken JSON is skipped; the total stops at 50 KB
   - canonical: same site accepted; another domain, a private address, an invalid value or two different canonical tags → null
 - [ ] **Step 2:** Run `CI=true npx nx test engines-site-crawl`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Both XML and HTML go through `htmlparser2`, which resolves no external entities. The hash is SHA-256 of the title and the text. A page `<header>` inside `main` or `article` is content and stays. The suggestion words are those of `INTERNAL_PAGE_HINTS` for contact, about, services, pricing, faq and products, copied into the engine.
@@ -282,7 +288,7 @@ export class SiteCrawlStateError extends Error {}      // e.g. publishing a craw
 
 export interface CrawlJob { id: string; workspaceId: WorkspaceId; sourceId: string; baseUrl: string; kind: SiteSourceKind; mode: SiteCrawlMode; urls: string[]; scanners: number }
 export interface UrlJob { id: string; crawl: CrawlJob; url: string; kind: 'page' | 'gone_check' }
-export interface CollectedPage { url: string; canonicalUrl: string | null; title: string | null; text: string; contentHash: string; httpStatus: number; extractionVersion: number }
+export interface CollectedPage { url: string; canonicalUrl: string | null; title: string | null; text: string; contentHash: string; httpStatus: number; extractionVersion: number; language: string | null; structuredData: Record<string, unknown>[] }
 export type UrlResult = { page: CollectedPage } | { failure: SiteFailureReason } | { gone: boolean };
 export interface SettledCrawl { succeeded: number; failures: SitePageFailure[]; hasActivePages: boolean }
 
@@ -445,7 +451,7 @@ export class SiteCrawlRunner { step(shutdown: AbortSignal): Promise<boolean> }  
 - Modify: `apps/worker/src/app/app.module.ts`, `apps/worker/src/app/event-processor.service.ts`, `apps/api/src/app/app.module.ts`
 
 - [ ] **Step 1: Worker.** `SiteCrawlJob` runs `SITE_CRAWL_SCANNERS` loops (default 8 per instance) that call `step` again at once after work and after `WORKER_POLL_MS` when idle, and aborts on `beforeApplicationShutdown`. `WORKER_JOBS` (default `events,crawl`) chooses what an instance runs: `events` for `EventProcessorService` and `PlatformCleanupJob`, `crawl` for this job. Test that `WORKER_JOBS=crawl` never claims an event.
-- [ ] **Step 2: Events.** Rename `MESSAGE_EVENTS` to `EVENTS_WITHOUT_INSIGHTS` and add the six site events, so a crawl does not run the insight pipeline.
+- [ ] **Step 2: Events.** Rename `MESSAGE_EVENTS` to `EVENTS_WITHOUT_INSIGHTS` and add the site crawl and page events, but not `SITE_ANALYSIS_COMPLETED`, so a crawl does not run the insight pipeline.
 - [ ] **Step 3: API** at `workspace/site-crawl`, `JwtAuthGuard` on all, `workspace.settings.update` on every write and on `discover`. Declare the fixed paths before `:id`.
 
 | Route | Service call |
@@ -549,7 +555,7 @@ export class CrawlMailer { notify(event: KodemEvent): Promise<void> }
 
 **Files:** Modify `deploy/azure/main.bicep`, `deploy/azure/main.parameters.dev.json`, `main.parameters.prod.json`, `deploy/azure/README.md`, `AGENTS.md`, `.env.example`, `docker-compose.yml` (keeps one worker with the default jobs).
 
-- [ ] **Step 1:** Add container app `kodem-crawler`: the worker image, no ingress, the same health probe, `WORKER_JOBS=crawl`, and only the settings it needs (database; no AI, mail or connection secrets). Parameters `crawlerMinReplicas` / `crawlerMaxReplicas`: dev 1/1, prod 1/4. Set `WORKER_JOBS=events` on `kodem-worker`, which stays at one replica and sends the emails.
+- [ ] **Step 1:** Add container app `kodem-crawler`: the worker image, no ingress, the same health probe, `WORKER_JOBS=crawl`, and only the settings it needs (database and AI, which the analysis uses; no mail or connection secrets). Parameters `crawlerMinReplicas` / `crawlerMaxReplicas`: dev 1/1, prod 1/4. Set `WORKER_JOBS=events` on `kodem-worker`, which stays at one replica and sends the emails.
 - [ ] **Step 2:** Scale on CPU above 60 %. Set the termination grace period to 30 s, longer than one request.
 - [ ] **Step 3:** Run `az bicep build --file deploy/azure/main.bicep`. Expected: no errors. Do not deploy; that is the owner's decision.
 - [ ] **Step 4: Local proof:** run two workers with `WORKER_JOBS=crawl` on different `WORKER_PORT`s against one database and a local test site of 300 pages. Expected: each page requested once, both instances took part, and the site's log never shows more requests per second than the plan allows.
@@ -559,7 +565,56 @@ export class CrawlMailer { notify(event: KodemEvent): Promise<void> }
 
 ---
 
-### Task 14: End-to-end check and documentation
+### Task 14: Scheduled crawls
+
+**Files:** Create `libs/platform/site-crawl/src/lib/site-crawl-schedule.ts` and its spec. Modify the repository and its spec, `site-crawl.service.ts`, `site-crawl-runner.ts`, `crawl-mail.ts`, the API controller, `apps/app/src/lib/api.ts` and the pages screen.
+
+**Interfaces — produces:**
+
+```ts
+export function nextCrawlAt(every: SiteCrawlEvery, from: Date): Date | null;            // +7 days, +1 calendar month
+export function scheduledUrls(input: { active: string[]; discovered: string[]; excluded: string[]; remaining: number; maxPages: number }): string[];
+SiteCrawlRepository.claimDueSource(now: Date): Promise<{ workspaceId: WorkspaceId; sourceId: string; baseUrl: string; every: SiteCrawlEvery } | null>;
+SiteCrawlRepository.setSchedule(workspaceId: WorkspaceId, sourceId: string, every: SiteCrawlEvery, next: Date | null): Promise<void>;
+SiteCrawlService.setSchedule(workspaceId: WorkspaceId, sourceId: string, every: SiteCrawlEvery): Promise<SiteSourceView>;
+```
+
+- [ ] **Step 1: Failing tests:** 31 January + monthly → the last day of February; suggested pages come first when `remaining` is short; new pages are added only when suggested, and excluded ones never; two parallel `claimDueSource` calls return the source once, because claiming moves `nextCrawlAt` forward; a Free workspace is skipped and keeps its setting; an active or awaiting crawl skips this round; no quota left → `nextCrawlAt` is the start of the next usage period; Free setting a schedule → `SiteCrawlModeNotAllowedError`; the first published crawl on a paid plan sets `monthly`, once, and never overrides a later `off`.
+- [ ] **Step 2: Implement.** `step` checks for a due source at most once a minute per instance. A scheduled crawl is `merge` with `requestedBy: null`, and its idempotency key is `scheduled:<sourceId>:<due time>`. `PUT /workspace/site-crawl/sources/:id/schedule` `{ every }` needs `workspace.settings.update`. A scheduled crawl sends mail only when something was added, changed, absent or failed.
+- [ ] **Step 3: UI:** `סריקה אוטומטית`: `כבוי`, `פעם בשבוע`, `פעם בחודש`, with the next date; on Free it is disabled with `זמין בתוכניות בתשלום`.
+- [ ] **Step 4:** Run `CI=true npx nx run-many -t test,lint -p platform-site-crawl,database,app,api`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(site-crawl): crawl on a schedule on paid plans`
+
+---
+
+### Task 15: Turn crawled pages into business knowledge
+
+**Files:** Create `libs/engines/site-crawl/src/lib/page-batches.ts`, `libs/engines/business-intelligence/src/lib/ai/page-knowledge.ts`, `libs/platform/site-crawl/src/lib/site-analysis.service.ts`, a spec for each. Modify `libs/engines/discovery/src/index.ts` (export `extractFactsFromJsonLd`), the repository, the runner and the pages screen.
+
+**Interfaces — produces:**
+
+```ts
+export interface AnalysisPage { url: string; title: string | null; text: string; structuredData: Record<string, unknown>[] }
+export function batchPages(pages: AnalysisPage[], options: { maxBatches: number; maxChars: number }): { batches: AnalysisPage[][]; skipped: number };
+export function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider): Promise<BusinessKnowledge | null>;   // null: no usable answer
+SiteCrawlRepository.claimAnalysis(): Promise<{ crawlId: string; workspaceId: WorkspaceId; pages: AnalysisPage[] } | null>;
+SiteCrawlRepository.finishAnalysis(crawlId: string, workspaceId: WorkspaceId, status: SiteAnalysisStatus): Promise<void>;
+export class SiteAnalysisService { analyze(input: { workspaceId: WorkspaceId; pages: AnalysisPage[] }): Promise<SiteAnalysisStatus> }
+```
+
+- [ ] **Step 1: Failing tests:**
+  - `batchPages`: suggested pages first; at most 24000 characters per batch; one long page is cut, not dropped
+  - `readPageKnowledge`: reuses the existing knowledge parser; an item whose `sourceUrl` is not one of the given pages loses that URL; every item is `verified: false` with source `website`; prose or broken JSON → null; the prompt marks page text as untrusted data
+  - service: Schema.org facts are saved with no AI configured; the AI limit reached midway → `partial`, facts found so far saved; a verified item and a removed item stay as the owner left them; a profile edited during the analysis is not overwritten (retry through `updateIfUnchanged`); no profile yet → `failed` without throwing
+  - repository: only `new` and `changed` pages; a claimed analysis is retried once after its lease, then `failed`; `finishAnalysis` writes one event
+- [ ] **Step 2: Implement.** `publish` sets `analysisStatus: 'pending'` when at least one page is new or changed. `step` runs an analysis after finishing and before fetching, so it never blocks agent replies. Each AI call is metered as `ai_requests` with `feature: 'site_crawl'` through `withUsageMeter`. The service merges with `mergeKnowledge` and never touches verified items.
+- [ ] **Step 3: UI:** while running `מנתחים את התוכן`; afterwards a link `לבדיקת המידע שמצאנו` to the business page; `partial` adds `הניתוח חלקי, כי מכסת ה-AI לחודש נוצלה`. The page details show the language.
+- [ ] **Step 4:** Run `CI=true npx nx run-many -t test,lint -p engines-site-crawl,engines-business-intelligence,platform-site-crawl,database,app`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(site-crawl): suggest business knowledge from crawled pages`
+
+---
+
+### Task 16: End-to-end check and documentation
 
 **Files:** Modify `docs/01-product/capabilities.md`, `CLAUDE.md` (the two new libraries), the spec (status, and the section "Decisions This Plan Adds").
 
