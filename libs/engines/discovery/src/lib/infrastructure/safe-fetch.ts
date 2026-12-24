@@ -3,7 +3,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
 import type { Readable } from 'node:stream';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { createGunzip, createInflate } from 'node:zlib';
 
 /**
  * The only way to read a URL that a customer typed or that a website points
@@ -187,16 +187,19 @@ async function publicAddress(url: URL, options: SafeFetchOptions, deps: SafeFetc
   return addresses.find((a) => a.family === 4) ?? addresses[0];
 }
 
+/** Never Brotli: a hostile site could take over an unpatched decoder (CVE-2026-111497). */
 function decompressed(response: PinnedResponse): Readable {
   const encoding = (response.headers['content-encoding'] ?? '').trim().toLowerCase();
+  if (encoding === 'br') {
+    response.body.destroy();
+    throw new SafeFetchError('unsupported_type');
+  }
   const decoder =
     encoding === 'gzip' || encoding === 'x-gzip'
       ? createGunzip()
-      : encoding === 'br'
-        ? createBrotliDecompress()
-        : encoding === 'deflate'
-          ? createInflate()
-          : null;
+      : encoding === 'deflate'
+        ? createInflate()
+        : null;
   if (!decoder) return response.body;
   response.body.on('error', (error) => decoder.destroy(error));
   return response.body.pipe(decoder);
@@ -251,7 +254,7 @@ async function run(
     const response = await deps.send(
       url,
       address,
-      { 'Accept-Encoding': 'gzip, deflate, br', ...options.headers },
+      { 'Accept-Encoding': 'gzip, deflate', ...options.headers },
       signal,
     );
     const { status, headers } = response;

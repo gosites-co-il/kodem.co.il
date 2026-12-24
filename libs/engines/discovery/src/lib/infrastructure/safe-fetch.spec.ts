@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import {
   isPrivateAddress,
   safeFetch,
@@ -134,6 +134,20 @@ describe('safeFetch', () => {
     });
     expect(await safeFetch('https://site.com/ok', OPTIONS, d)).toMatchObject({ ok: true, body: 'small' });
     expect(await safeFetch('https://site.com/bomb', OPTIONS, d)).toEqual({ ok: false, reason: 'too_large' });
+  });
+
+  it('neither asks for Brotli nor decodes it, because a site can attack the decoder', async () => {
+    const d = deps({
+      'https://site.com/': { body: brotliCompressSync('page'), headers: { 'content-encoding': 'BR' } },
+    });
+    expect(await safeFetch('https://site.com/', OPTIONS, d)).toEqual({ ok: false, reason: 'unsupported_type' });
+    expect((await d.send.mock.results[0].value).body.destroyed).toBe(true);
+    expect(d.send).toHaveBeenCalledWith(
+      expect.anything(),
+      PUBLIC,
+      expect.objectContaining({ 'Accept-Encoding': 'gzip, deflate' }),
+      expect.anything(),
+    );
   });
 
   it('refuses other content types, but reports the status of an error page', async () => {
