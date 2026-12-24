@@ -19,7 +19,7 @@ afterEach(cleanup);
 describe('CrawlStatus', () => {
   it('shows the progress and lets the owner stop', () => {
     const { onCancel } = show({});
-    expect(screen.getByText('סורקים את site.co.il: 12 מתוך 40')).toBeTruthy();
+    expect(screen.getByText('נסרקו 12 מתוך 40 דפים ב-site.co.il')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'ביטול' }));
     expect(onCancel).toHaveBeenCalledWith('c');
   });

@@ -22,7 +22,7 @@ const MAX_STRUCTURED_DATA = 50 * 1024;
 
 const SKIPPED = new Set([
   'nav', 'footer', 'script', 'style', 'noscript', 'template', 'svg', 'iframe', 'object', 'canvas',
-  'button', 'select', 'textarea',
+  'select', 'textarea',
 ]);
 const SKIPPED_CLASS = /cookie|comment|popup/i;
 /** Wrappers of the whole page: a class such as "has-popup" on them says nothing about their content. */
@@ -37,6 +37,14 @@ const PREFIXES: Readonly<Record<string, string>> = { h1: '# ', h2: '## ', h3: '#
 /** ASP.NET sites wrap the whole page in one form. */
 function isPageForm(attributes: Record<string, string>): boolean {
   return /^(aspnetform|form1)$/i.test(attributes['id'] ?? '') || /\.aspx(\?|$)/i.test(attributes['action'] ?? '');
+}
+
+const HEADING = /^(h[1-6]|summary)$/;
+
+/** The question of an accordion is a button, usually inside a heading. */
+function isAccordionTitle(attributes: Record<string, string>, open: { name: string }[]): boolean {
+  if ('aria-haspopup' in attributes) return false;
+  return 'aria-expanded' in attributes || open.some(({ name }) => HEADING.test(name));
 }
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -55,6 +63,8 @@ export function extractPage(html: string, url: string): ExtractedPage {
   let prefix = '';
   let skipping = 0;
   let contentDepth = 0;
+  /** A link just ended: one that touches it is a separate item, not the same word. */
+  let afterLink = false;
   /** Where text goes instead of the page: the title or a JSON-LD block. */
   let capture: { name: string; text: string } | null = null;
 
@@ -68,6 +78,7 @@ export function extractPage(html: string, url: string): ExtractedPage {
 
   const isSkipped = (name: string, attributes: Record<string, string>): boolean => {
     if (SKIPPED.has(name)) return true;
+    if (name === 'button') return !isAccordionTitle(attributes, open);
     if (name === 'header') return contentDepth === 0;
     if (name === 'form') return !isPageForm(attributes);
     return (
@@ -103,10 +114,14 @@ export function extractPage(html: string, url: string): ExtractedPage {
       if (skipping) return;
       if (BLOCKS.has(name)) flush();
       if (PREFIXES[name]) prefix = PREFIXES[name];
+      if (name === 'a' && afterLink) line += ' ';
     },
     ontext(text) {
       if (capture) capture.text += text;
-      else if (!skipping) line += text;
+      else if (!skipping) {
+        line += text;
+        afterLink = false;
+      }
     },
     onclosetag(name) {
       if (capture?.name === name) {
@@ -117,6 +132,7 @@ export function extractPage(html: string, url: string): ExtractedPage {
       if (!skipping) {
         if (BLOCKS.has(name)) flush();
         else if (name === 'td' || name === 'th') line += ' ';
+        afterLink = name === 'a';
         if (PREFIXES[name]) prefix = '';
       }
       if (open.pop()?.skipped) skipping -= 1;

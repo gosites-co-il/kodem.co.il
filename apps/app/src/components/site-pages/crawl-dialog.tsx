@@ -86,10 +86,20 @@ export function CrawlDialog({
     void run(async () => {
       setFound(null);
       const result = await api.discoverSitePages(url);
-      const suggested = result.pages.filter((page) => page.suggested).slice(0, allowed);
+      // Replacing turns off every page that is not selected, so the earlier choice stays.
+      const chosen = view.pages.filter((page) => page.sourceId === result.source.id && page.status === 'active');
+      const known = new Set(result.pages.map((page) => page.url));
+      const selection = new Set(chosen.map((page) => page.url));
+      for (const page of result.pages) {
+        if (page.suggested && selection.size < allowed) selection.add(page.url);
+      }
       setFound(result);
-      setAdded([]);
-      setSelected(new Set(suggested.map((page) => page.url)));
+      setAdded(
+        chosen
+          .filter((page) => !known.has(page.url))
+          .map(({ url: address, title }) => ({ url: address, title: title ?? undefined, suggested: false, deleted: false })),
+      );
+      setSelected(selection);
     }, 'חיפוש הדפים נכשל. נסו שוב.');
   }
 
@@ -137,8 +147,8 @@ export function CrawlDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-y-auto sm:max-w-2xl">
-        <DialogHeader className="text-start">
+      <DialogContent className="flex max-h-[90dvh] flex-col overflow-y-auto sm:max-w-2xl [&>button:last-child]:left-4 [&>button:last-child]:right-auto">
+        <DialogHeader className="text-start sm:text-start">
           <DialogTitle>סריקת האתר</DialogTitle>
           <DialogDescription>מחפשים את דפי האתר, ואתם בוחרים מה המערכת תקרא.</DialogDescription>
         </DialogHeader>

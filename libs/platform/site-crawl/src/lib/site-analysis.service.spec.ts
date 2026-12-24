@@ -39,6 +39,7 @@ function setup(options: {
     },
   };
   const service = new SiteAnalysisService({
+    retryWaitsMs: [0, 0],
     llm,
     repo: {
       analysisPages: async (_ws: WorkspaceId, ids: string[]) => options.pages.filter((item) => ids.includes(item.url)),
@@ -178,6 +179,34 @@ describe('SiteAnalysisService', () => {
     const t = setup({ pages: [page('about')], reply: () => [] });
     expect(await t.analyze()).toBe('failed');
     expect(t.profile()?.version).toBe(1);
+  });
+
+  it('tries again after a passing AI failure, and counts the call once', async () => {
+    let failures = 2;
+    const t = setup({
+      pages: [page('about')],
+      reply: () => { if (failures-- > 0) throw new Error('503'); return { services: ['תספורת'] }; },
+    });
+    expect(await t.analyze()).toBe('done');
+    expect(t.profile()?.services).toEqual(['תספורת']);
+    expect(t.calls()).toBe(1);
+  });
+
+  it('leaves the work to another instance when a shutdown cuts the wait', async () => {
+    const shutdown = new AbortController();
+    const t = setup({ pages: [page('about')], reply: () => { shutdown.abort(); throw new Error('503'); } });
+    expect(await t.analyze(shutdown.signal)).toBeNull();
+  });
+
+  it('logs why an AI call failed, so that an operator can tell', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const broken = setup({ pages: [page('about')], reply: () => { throw new Error('429 quota'); } });
+    expect(await broken.analyze()).toBe('failed');
+    expect(warn).toHaveBeenCalledWith('[site-analysis] pages were not read', { crawlId: 'c', pages: 1, reason: '429 quota' });
+
+    await setup({ pages: [page('about')], reply: () => [] }).analyze();
+    expect(warn).toHaveBeenLastCalledWith('[site-analysis] pages were not read', { crawlId: 'c', pages: 1, reason: 'unusable reply' });
+    warn.mockRestore();
   });
 
   it('leaves the work to another instance on shutdown', async () => {

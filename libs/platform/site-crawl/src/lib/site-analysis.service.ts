@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import {
   emptyBusinessKnowledge,
   isStubLLM,
@@ -24,6 +25,8 @@ const BATCH_CHARS = 24_000;
 const LOAD_SIZE = 50;
 /** No new AI call starts after this. */
 const MAX_ANALYSIS_MS = 15 * 60_000;
+/** Unchanged pages are not analyzed again, so a passing failure must not lose them. */
+const RETRY_WAITS_MS = [3_000, 20_000];
 const SAVE_ATTEMPTS = 5;
 /** A list the owner can still review. */
 const MAX_ITEMS = 100;
@@ -32,6 +35,7 @@ export interface SiteAnalysisDeps {
   repo?: Pick<SiteCrawlRepository, 'analysisPages'>;
   profiles?: Pick<BusinessProfileRepository, 'findByWorkspace' | 'updateIfUnchanged'>;
   llm?: LLMProvider;
+  retryWaitsMs?: number[];
   entitlements?: { resolve(workspaceId: WorkspaceId): Promise<{ planId: string }> };
   usage?: {
     assertAndTrack(input: {
@@ -58,6 +62,7 @@ export class SiteAnalysisService {
       repo: deps.repo ?? new SiteCrawlRepository(),
       profiles: deps.profiles ?? new BusinessProfileRepository(),
       llm: deps.llm ?? defaultLLMProvider,
+      retryWaitsMs: deps.retryWaitsMs ?? RETRY_WAITS_MS,
       entitlements: deps.entitlements ?? new EntitlementsService(),
       usage: deps.usage ?? new UsageService(),
     };
@@ -98,7 +103,7 @@ export class SiteAnalysisService {
 
     const { batches, skipped } = batchPages(texts, { maxBatches, maxChars: BATCH_CHARS });
     unread += skipped;
-    const llm = withUsageMeter(this.deps.llm, async () => {
+    const llm = withUsageMeter(withRetries(this.deps.llm, this.deps.retryWaitsMs, shutdown), async () => {
       await this.deps.usage.assertAndTrack({
         workspaceId,
         metric: 'ai_requests',
@@ -116,14 +121,17 @@ export class SiteAnalysisService {
         const facts = await readPageKnowledge(batch, llm);
         if (!facts) {
           unread += batch.length;
+          logUnread(job, batch, 'unusable reply');
           continue;
         }
         add(facts.knowledge);
         found.services.push(...facts.services);
         for (const page of batch) found.read.website.add(page.url);
       } catch (error) {
+        if (shutdown.aborted) return null;
         if (error instanceof UsageLimitExceededError) limited = true;
         unread += batch.length;
+        logUnread(job, batch, error instanceof Error ? error.message : String(error));
       }
     }
 
@@ -143,6 +151,27 @@ export class SiteAnalysisService {
     }
     return false;
   }
+}
+
+/** Under the meter, so that a repeated call is counted once. */
+function withRetries(llm: LLMProvider, waitsMs: number[], shutdown: AbortSignal): LLMProvider {
+  return {
+    name: llm.name,
+    async complete(messages, options) {
+      for (const waitMs of waitsMs) {
+        try {
+          return await llm.complete(messages, options);
+        } catch {
+          await wait(waitMs, undefined, { signal: shutdown });
+        }
+      }
+      return llm.complete(messages, options);
+    },
+  };
+}
+
+function logUnread(job: AnalysisJob, batch: AnalysisPage[], reason: string): void {
+  console.warn('[site-analysis] pages were not read', { crawlId: job.crawlId, pages: batch.length, reason });
 }
 
 function schemaKnowledge(page: AnalysisPage): BusinessKnowledge {

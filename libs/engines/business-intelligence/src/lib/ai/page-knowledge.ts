@@ -64,7 +64,7 @@ export async function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider)
     knowledge: parseBusinessKnowledge({
       openingHours: fact(found['openingHours']),
       serviceAreas: list(found['serviceAreas']).map(text),
-      pricing: list(found['pricing']).map((item) => fact(item)),
+      pricing: list(found['pricing']).map((item) => fact(item, withoutEmptyRange(item))),
       priceRange: text(found['priceRange']),
       faqs: list(found['faqs']).map((item) => fact(item)),
       policies: list(found['policies']).map((item) => fact(item)),
@@ -72,6 +72,13 @@ export async function readPageKnowledge(pages: AnalysisPage[], llm: LLMProvider)
     }),
     services: list(found['services']).flatMap((name) => (typeof name === 'string' && name.trim() ? [name.trim()] : [])),
   };
+}
+
+/** Models fill a missing upper price with 0, or repeat the price. */
+function withoutEmptyRange(price: unknown): unknown {
+  if (!isRecord(price) || Number(price['priceTo']) > Number(price['priceFrom'] ?? 0)) return price;
+  const { priceTo: _, ...rest } = price;
+  return rest;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

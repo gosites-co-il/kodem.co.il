@@ -37,7 +37,7 @@ export function CrawlStatus({
       <section className="space-y-3 rounded-md border p-4" aria-live="polite">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">
-            {crawl.processed === 0 ? `מתחילים לסרוק את ${host}` : `סורקים את ${host}: ${crawl.processed} מתוך ${crawl.total}`}
+            {crawl.processed === 0 ? `מתחילים לסרוק את ${host}` : `נסרקו ${crawl.processed} מתוך ${crawl.total} דפים ב-${host}`}
           </p>
           {canEdit ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onCancel(crawl.id)}>

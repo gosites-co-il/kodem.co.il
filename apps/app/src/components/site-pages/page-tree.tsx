@@ -178,9 +178,9 @@ export function PageTree({
             <span className="min-w-0 flex-1 truncate">
               <span className={node.page ? '' : 'font-medium'}>{node.label}</span>
               {node.page && node.path !== node.label ? (
-                <bdi dir="ltr" className="ms-2 hidden text-xs text-muted-foreground sm:inline">
-                  {node.path}
-                </bdi>
+                <span className="ms-2 hidden text-xs text-muted-foreground sm:inline">
+                  <bdi dir="ltr">{node.path}</bdi>
+                </span>
               ) : null}
             </span>
             {node.page?.note ? <span className="shrink-0 text-xs text-muted-foreground">{node.page.note}</span> : null}

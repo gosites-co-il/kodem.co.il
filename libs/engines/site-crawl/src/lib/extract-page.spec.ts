@@ -36,6 +36,20 @@ describe('extractPage text', () => {
     expect(page(html).text).toBe('# מוסך');
   });
 
+  it('keeps the questions of an accordion, and drops the other buttons', () => {
+    const result = page(
+      `<h3><button aria-expanded="false">כמה זה עולה?<svg></svg></button></h3><div hidden>החל מ-100 ש"ח</div>
+       <h3><button>יש חניה?</button></h3><div class="faq"><button aria-expanded="false">פתוח בשישי?</button><p>כן</p></div>
+       <button>שליחה</button><button aria-expanded="false" aria-haspopup="menu">שפה</button>`,
+    );
+    expect(result.text).toBe('### כמה זה עולה?\n\nהחל מ-100 ש"ח\n\n### יש חניה?\n\nפתוח בשישי?\n\nכן');
+  });
+
+  it('separates links that touch each other, and only them', () => {
+    expect(page('<a href="/a">שאלות נפוצות</a><a href="/b">מרכז ידע</a>').text).toBe('שאלות נפוצות מרכז ידע');
+    expect(page('<p>ב<a href="/a">חיפה</a>, <b>מ</b>וסך</p>').text).toBe('בחיפה, מוסך');
+  });
+
   it('finds no text in a page built by JavaScript, even with a description', () => {
     const result = page('<div id="root"></div><noscript>Enable JS</noscript>', '<meta name="description" content="אתר">');
     expect(result.text).toBe('');

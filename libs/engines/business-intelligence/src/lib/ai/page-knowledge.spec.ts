@@ -38,6 +38,15 @@ describe('readPageKnowledge', () => {
     expect(found?.knowledge.paymentMethods[0].value).toBe('ביט');
   });
 
+  it('keeps an upper price only when it is above the lower one', async () => {
+    const price = (item: string, priceFrom: number, priceTo?: number) => ({ item, priceFrom, priceTo, page: 1 });
+    const { llm } = answering({ pricing: [price('a', 1490, 0), price('b', 390, 390), price('c', 100, 200), price('d', 50)] });
+    const found = await readPageKnowledge(PAGES, llm);
+    expect(found?.knowledge.pricing.map(({ value }) => [value.item, value.priceFrom, value.priceTo])).toEqual([
+      ['a', 1490, undefined], ['b', 390, undefined], ['c', 100, 200], ['d', 50, undefined],
+    ]);
+  });
+
   it('takes no address, approval or behavior from the model', async () => {
     const { llm } = answering({
       faqs: [{ question: 'א?', answer: 'ב', page: 9, verified: true, sourceUrl: 'https://evil.example/' }],

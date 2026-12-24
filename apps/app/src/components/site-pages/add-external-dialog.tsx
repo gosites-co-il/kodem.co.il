@@ -56,8 +56,8 @@ export function AddExternalDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader className="text-start">
+      <DialogContent className="[&>button:last-child]:left-4 [&>button:last-child]:right-auto">
+        <DialogHeader className="text-start sm:text-start">
           <DialogTitle>הוספת דף מאתר אחר</DialogTitle>
           <DialogDescription>למשל דף נחיתה או עמוד העסק באתר אחר. דף מהאתר שלכם מוסיפים בסריקת האתר.</DialogDescription>
         </DialogHeader>

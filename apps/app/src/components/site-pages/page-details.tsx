@@ -78,7 +78,7 @@ export function PageDetails({
   return (
     <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
       <SheetContent side="left" className="flex w-full flex-col overflow-y-auto sm:max-w-xl">
-        <SheetHeader className="text-start">
+        <SheetHeader className="text-start sm:text-start">
           <SheetTitle className="pe-8">{page.title || 'דף ללא כותרת'}</SheetTitle>
           <SheetDescription>
             {page.state ? STATE_LABELS[page.state] : null}
@@ -119,7 +119,7 @@ export function PageDetails({
         ) : null}
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <AlertDialogContent>
-            <AlertDialogHeader className="text-start">
+            <AlertDialogHeader className="text-start sm:text-start">
               <AlertDialogTitle>למחוק את הדף?</AlertDialogTitle>
               <AlertDialogDescription>כל הגרסאות של הדף יימחקו, ואי אפשר לשחזר אותן.</AlertDialogDescription>
             </AlertDialogHeader>

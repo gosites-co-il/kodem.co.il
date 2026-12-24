@@ -23,7 +23,7 @@ const found = (more: Partial<SiteDiscoveryView> = {}): SiteDiscoveryView => ({
   ...more,
 });
 const view = (more: Partial<SitePagesView> = {}): SitePagesView => ({
-  sources: [], pages: [{ id: 'p', sourceId: 'src' } as SitePagesView['pages'][number]],
+  sources: [], pages: [{ id: 'p', sourceId: 'src', url: HOME, status: 'active' } as SitePagesView['pages'][number]],
   quota: { limit: 30, used: 0 }, canMerge: true, maxPagesPerCrawl: 30, ...more,
 });
 const startButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'סריקה' });
@@ -51,6 +51,19 @@ describe('CrawlDialog', () => {
     fireEvent.click(startButton());
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src', mode: 'replace', urls: [HOME, `${HOME}services`] }));
+  });
+
+  it('keeps the pages chosen before selected, also one that discovery missed', async () => {
+    start.mockResolvedValue({ crawl: {} as never });
+    const stored = (path: string, more = {}) =>
+      ({ id: path, sourceId: 'src', url: HOME + path, title: path, status: 'active', ...more }) as SitePagesView['pages'][number];
+    await open(
+      view({ pages: [stored('blog/1'), stored('landing'), stored('gone', { status: 'absent' }), stored('x', { sourceId: 'other' })] }),
+    );
+    fireEvent.click(startButton());
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(start.mock.calls[0][0].urls).toEqual([`${HOME}blog/1`, `${HOME}landing`, HOME, `${HOME}services`]);
+    expect(screen.getByRole('treeitem', { name: /landing/ })).toBeTruthy();
   });
 
   it.each([
