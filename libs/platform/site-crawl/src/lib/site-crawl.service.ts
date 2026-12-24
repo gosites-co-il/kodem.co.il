@@ -25,7 +25,8 @@ import { discoverPages, type DiscoveryResult } from './site-discovery';
 import { firstSchedule, nextCrawlAt } from './site-crawl-schedule';
 import { SiteFetcher } from './site-fetcher';
 
-const DISCOVERY_TIMEOUT_MS = 30_000;
+/** Less than the 30 seconds after which the web app gives up, so a slow site still gives a partial list. */
+const DISCOVERY_TIMEOUT_MS = 25_000;
 /** A visitor-like pace: discovery is a handful of requests. */
 const DISCOVERY_INTERVAL_MS = 500;
 

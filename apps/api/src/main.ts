@@ -5,6 +5,7 @@
 import { configureDatabaseEnv } from '@kodem/database';
 import { describeAiChat } from '@kodem/platform/ai';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { compressResponses } from './app/compress-responses';
 
 configureDatabaseEnv(__dirname);
 
@@ -23,6 +24,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   // A CSV import chunk (500 rows with notes) is larger than Express's 100kb default.
   app.useBodyParser('json', { limit: '2mb' });
+  app.use(compressResponses());
   const globalPrefix = 'api';
   app.setGlobalPrefix(globalPrefix);
   // Trust only private-network hops so req.ip is the real client, not the app container behind

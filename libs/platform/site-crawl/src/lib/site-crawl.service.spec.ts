@@ -87,6 +87,13 @@ describe('SiteCrawlService.start', () => {
 });
 
 describe('SiteCrawlService sources', () => {
+  it('stops discovery before the web app gives up on the request, after 30 seconds', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    await setup().service.discover(WS, 'site.co.il');
+    expect(timeout.mock.calls[0][0]).toBeLessThanOrEqual(25_000);
+    timeout.mockRestore();
+  });
+
   it('discovers from the home page and marks deleted pages', async () => {
     const found = { urls: [{ url: HOME, title: 'בית' }, { url: `${HOME}services` }, { url: `${HOME}blog/1` }], complete: true };
     const { service, upsertSource } = setup({ found, excluded: [`${HOME}services`] });
