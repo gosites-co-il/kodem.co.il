@@ -84,7 +84,7 @@
 - מימושים:
   - **OpenAI**: Responses API (`/v1/responses`) עם הכלי `web_search`.
   - **Gemini**: `generateContent` הנייטיבי עם הכלי `google_search` (ה-endpoint התואם OpenAI לא תומך בו).
-- קונפיגורציה: `AI_SEARCH_PROVIDER` (`openai` | `gemini`), `AI_SEARCH_API_KEY` (ברירת מחדל `AI_API_KEY` אם הספק זהה), `AI_SEARCH_MODEL`. בלי קונפיגורציה → `describe` מחזיר `configured: false` והמערכת לא מציעה חיפוש לפי שם.
+- קונפיגורציה: `AI_SEARCH_PROVIDER` (`openai` | `gemini` | `ollama`, האחרון לשימוש מקומי עם `OLLAMA_API_KEY`), `AI_SEARCH_API_KEY` (ברירת מחדל `AI_API_KEY` אם הספק זהה), `AI_SEARCH_MODEL`. בלי קונפיגורציה → `describe` מחזיר `configured: false` והמערכת לא מציעה חיפוש לפי שם.
 - עטוף ב-`withUsageMeter` (סופר `ai_requests`) כמו שאר הקריאות.
 
 ### 3. הפרומפט

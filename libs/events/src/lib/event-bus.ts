@@ -1,4 +1,4 @@
-import { createId, EventId } from '@kodem/contracts';
+import { createEvent } from '@kodem/contracts';
 import {
   KodemEvent,
   CreateEventInput,
@@ -17,17 +17,7 @@ export class KodemEventBus implements EventBus {
   async emit<TPayload extends Record<string, unknown>>(
     input: CreateEventInput<TPayload>,
   ): Promise<KodemEvent<TPayload>> {
-    const event: KodemEvent<TPayload> = {
-      id: createId<'EventId'>('evt'),
-      type: input.type,
-      workspaceId: input.workspaceId,
-      payload: input.payload,
-      occurredAt: new Date(),
-      immutable: true,
-      status: 'pending',
-    };
-
-    const saved = await this.store.save(event);
+    const saved = await this.store.save(createEvent(input));
     const handlers = this.handlers.get(input.type) ?? [];
     await Promise.all(handlers.map((h) => h(saved as KodemEvent)));
     return saved;
