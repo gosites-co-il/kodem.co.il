@@ -7,6 +7,8 @@ import type {
   AuthResult,
   GuestSetupResult,
   AdminBusinessProfile,
+  AdminPricingPlan,
+  PricingPlan,
   BillingRecordInput,
   BillingSnapshot,
   BusinessProfile,
@@ -347,6 +349,24 @@ export const api = {
   adminDeleteWorkspace(id: string) {
     return request<{ ok: boolean }>(`/admin/workspaces/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  adminListPricing() {
+    return request<{ plans: AdminPricingPlan[] }>('/admin/pricing');
+  },
+
+  adminCreatePricingPlan(body: PricingPlan) {
+    return request<PricingPlan>('/admin/pricing', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminUpdatePricingPlan(id: string, body: PricingPlan) {
+    return request<PricingPlan>(`/admin/pricing/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
     });
   },
 

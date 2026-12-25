@@ -1,3 +1,4 @@
+import type { PublicPricingPlan } from '@kodem/contracts';
 import { Hero } from '../landing/Hero';
 import { SocialProof } from '../landing/SocialProof';
 import { PainSection } from '../landing/PainSection';
@@ -16,7 +17,7 @@ import { AgenciesBand } from '../landing/AgenciesBand';
 import { FinalCTA } from '../landing/FinalCTA';
 
 /** Homepage conversion narrative — chrome comes from SiteLayout. */
-export function HomePage() {
+export function HomePage({ plans }: { plans: PublicPricingPlan[] }) {
   return (
     <>
       <Hero />
@@ -30,7 +31,7 @@ export function HomePage() {
       <LiveDemo />
       <HowItWorks />
       <Comparison />
-      <Pricing />
+      <Pricing initialPlans={plans} />
       <Testimonials />
       <FAQ />
       <AgenciesBand />

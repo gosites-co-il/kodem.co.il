@@ -27,8 +27,8 @@ import {
 } from '@kodem/design-system/components/ui/table';
 import { api, isApiError } from '../../../../lib/api';
 import { ROUTES } from '../../../../lib/constants';
-import { PLAN_OPTIONS } from '../../../../components/admin/labels';
 import { useImpersonateWorkspace } from '../../../../components/admin/use-impersonate-workspace';
+import { usePricingPlans } from '../../../../components/admin/use-pricing-plans';
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'פעיל' },
@@ -67,6 +67,7 @@ const emptyForm = (): WorkspaceForm => ({
 
 export default function AdminWorkspacesPage() {
   const openWorkspace = useImpersonateWorkspace();
+  const { planOptions } = usePricingPlans();
   const [rows, setRows] = useState<AdminWorkspaceListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -415,7 +416,7 @@ export default function AdminWorkspacesPage() {
                       void changePlan(row.workspace.id, event.target.value as PlanId)
                     }
                   >
-                    {PLAN_OPTIONS.map((option) => (
+                    {planOptions(row.planId).map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>

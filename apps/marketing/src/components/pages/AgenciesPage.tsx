@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import type { PublicPricingPlan } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Accordion,
@@ -9,16 +10,15 @@ import {
 import { PageHero } from '../site/PageHero';
 import { DashboardDemo } from '../landing/DashboardDemo';
 import { PRIMARY_CTA_LABEL } from '../../lib/site-config';
-import { PRICING_PLANS } from '../../lib/pricing';
+import { formatPrice, planCta, useLivePlans, vatNote } from '../../lib/pricing';
 import {
   AGENCIES_FAQ,
   AGENCIES_GET,
   AGENCIES_PAINS,
 } from '../../lib/agencies';
 
-const PRO = PRICING_PLANS.find((p) => p.id === 'pro')!;
-
-export function AgenciesPage() {
+export function AgenciesPage({ plans }: { plans: PublicPricingPlan[] }) {
+  const pro = useLivePlans(plans).find((plan) => plan.id === 'pro');
   return (
     <>
       <PageHero
@@ -113,38 +113,39 @@ export function AgenciesPage() {
         </div>
       </section>
 
-      <section className="section-pad bg-muted/35">
-        <div className="container-site">
-          <div className="bento-card reveal mx-auto max-w-3xl text-center">
-            <h2 className="text-2xl font-bold sm:text-3xl">
-              {PRO.name} — {PRO.tagline}
-            </h2>
-            <p className="prose-site mx-auto mt-4 max-w-xl">
-              ₪{PRO.priceIls.toLocaleString('he-IL')} / חודש. כולל בין השאר{' '}
-              {PRO.features.filter((f) => f.includes('White Label') || f.includes('אימון')).join(' · ')}.
-            </p>
-            <ul className="mx-auto mt-6 max-w-md space-y-2 text-start text-sm text-muted-foreground">
-              {PRO.features.map((f) => (
-                <li key={f} className="flex gap-2">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cta" />
-                  {f}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Button
-                asChild
-                className="h-11 cursor-pointer rounded-full bg-cta text-cta-foreground hover:bg-cta/90"
-              >
-                <a href="/pricing">{PRO.cta}</a>
-              </Button>
-              <Button asChild variant="outline" className="h-11 cursor-pointer rounded-full">
-                <a href="/contact">דברו איתנו על סוכנות</a>
-              </Button>
+      {pro ? (
+        <section className="section-pad bg-muted/35">
+          <div className="container-site">
+            <div className="bento-card reveal mx-auto max-w-3xl text-center">
+              <h2 className="text-2xl font-bold sm:text-3xl">
+                {pro.name} — {pro.tagline}
+              </h2>
+              <p className="prose-site mx-auto mt-4 max-w-xl">
+                {formatPrice(pro.priceMonthly)} לחודש, {vatNote(pro)}.
+              </p>
+              <ul className="mx-auto mt-6 max-w-md space-y-2 text-start text-sm text-muted-foreground">
+                {pro.features.map((f) => (
+                  <li key={f} className="flex gap-2">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cta" />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-8 flex flex-wrap justify-center gap-3">
+                <Button
+                  asChild
+                  className="h-11 cursor-pointer rounded-full bg-cta text-cta-foreground hover:bg-cta/90"
+                >
+                  <a href="/pricing">{planCta(pro)}</a>
+                </Button>
+                <Button asChild variant="outline" className="h-11 cursor-pointer rounded-full">
+                  <a href="/contact">דברו איתנו על סוכנות</a>
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       <section className="section-pad pt-0">
         <div className="container-site mx-auto max-w-3xl">

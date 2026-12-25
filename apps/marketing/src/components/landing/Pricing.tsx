@@ -1,13 +1,37 @@
 import { Check } from 'lucide-react';
+import type { PublicPricingPlan } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import { Badge } from '@kodem/design-system/components/ui/badge';
 import { cn } from '@kodem/design-system/lib/utils';
 import { track } from '../../lib/analytics';
-import { formatIls } from '../../lib/calculator';
-import { PRICING_PLANS, SETUP_FEE_ILS } from '../../lib/pricing';
+import { formatPrice, planCta, useLivePlans, vatNote } from '../../lib/pricing';
 import { SITE_CONFIG } from '../../lib/site-config';
 
-export function Pricing() {
+const GRID: Record<number, string> = {
+  1: 'mx-auto max-w-md',
+  2: 'mx-auto max-w-4xl md:grid-cols-2',
+  3: 'lg:grid-cols-3',
+};
+
+export function Pricing({ initialPlans }: { initialPlans: PublicPricingPlan[] }) {
+  const plans = useLivePlans(initialPlans);
+  const setupFees = new Set(plans.map((plan) => plan.setupFee));
+  const sharedSetupFee = setupFees.size === 1 ? plans[0].setupFee : null;
+
+  if (plans.length === 0) {
+    return (
+      <section id="pricing" className="bg-muted/40 py-16 text-center sm:py-20">
+        <h2 className="text-2xl font-bold">המחירון מתעדכן</h2>
+        <p className="mt-3 text-muted-foreground">
+          <a href="/contact" className="underline underline-offset-4">
+            דברו איתנו
+          </a>{' '}
+          ונתאים לכם תוכנית.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section id="pricing" className="bg-muted/40 py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -16,10 +40,12 @@ export function Pricing() {
         </p>
         <h2 className="sr-only">מחירון</h2>
 
-        <div className="mt-10 grid gap-6 lg:grid-cols-3">
-          {PRICING_PLANS.map((plan) => {
-            const href = `${SITE_CONFIG.appSignupBase}?plan=${plan.id}`;
-            const featured = plan.id === 'growth';
+        <div className={cn('mt-10 grid gap-6', GRID[plans.length] ?? 'sm:grid-cols-2 xl:grid-cols-4')}>
+          {plans.map((plan) => {
+            const href = plan.selfServe
+              ? `${SITE_CONFIG.appSignupBase}?plan=${encodeURIComponent(plan.id)}`
+              : '/contact';
+            const featured = Boolean(plan.badge);
             return (
               <article
                 key={plan.id}
@@ -37,12 +63,19 @@ export function Pricing() {
                 ) : null}
                 <h3 className="text-xl font-bold">{plan.name}</h3>
                 <p className="mt-2 text-3xl font-extrabold tracking-tight">
-                  {formatIls(plan.priceIls)}
-                  <span className="text-base font-medium text-muted-foreground">
-                    {' '}
-                    לחודש
-                  </span>
+                  {plan.priceMonthly === 0 ? 'חינם' : formatPrice(plan.priceMonthly)}
+                  {plan.priceMonthly > 0 ? (
+                    <span className="whitespace-nowrap text-base font-medium text-muted-foreground">
+                      {' '}
+                      לחודש, {vatNote(plan)}
+                    </span>
+                  ) : null}
                 </p>
+                {sharedSetupFee === null && plan.setupFee > 0 ? (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    דמי הקמה חד פעמיים {formatPrice(plan.setupFee)}
+                  </p>
+                ) : null}
                 <p className="mt-2 text-sm text-muted-foreground">{plan.tagline}</p>
                 <ul className="mt-6 flex-1 space-y-3">
                   {plan.features.map((f) => (
@@ -68,7 +101,7 @@ export function Pricing() {
                       track('pricing_cta_clicked', { plan: plan.id })
                     }
                   >
-                    {plan.cta}
+                    {planCta(plan)}
                   </a>
                 </Button>
               </article>
@@ -77,8 +110,12 @@ export function Pricing() {
         </div>
 
         <p className="mx-auto mt-10 max-w-2xl text-center text-sm leading-relaxed text-muted-foreground">
-          דמי הקמה חד פעמיים {formatIls(SETUP_FEE_ILS)}, כוללים ליווי אישי מלא עד
-          שהמערכת עובדת. בלי אותיות קטנות, בלי תוספות מפתיעות.
+          {sharedSetupFee === 0
+            ? 'בלי דמי הקמה, עם ליווי אישי מלא עד שהמערכת עובדת.'
+            : sharedSetupFee === null
+              ? 'דמי ההקמה כוללים ליווי אישי מלא עד שהמערכת עובדת.'
+              : `דמי הקמה חד פעמיים ${formatPrice(sharedSetupFee)}, ${vatNote(plans[0])}, כוללים ליווי אישי מלא עד שהמערכת עובדת.`}{' '}
+          בלי אותיות קטנות, בלי תוספות מפתיעות.
         </p>
       </div>
     </section>
