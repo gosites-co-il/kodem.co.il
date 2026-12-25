@@ -1,6 +1,9 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { HomePage } from '../components/landing/LandingPage';
+import { plansForBuild } from '../lib/pricing';
+
+const plans = await plansForBuild();
 
 const title = 'KODEM — מענה ללידים בוואטסאפ תוך 3 שניות';
 const description =
@@ -8,5 +11,5 @@ const description =
 ---
 
 <SiteLayout title={title} description={description} path="/">
-  <HomePage client:load />
+  <HomePage plans={plans} client:load />
 </SiteLayout>

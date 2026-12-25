@@ -11,7 +11,6 @@ import type {
   UsageMetric,
   WorkspaceStatus,
 } from '@kodem/contracts';
-import { planDisplayName } from '@kodem/contracts';
 import { Button } from '@kodem/design-system/components/ui/button';
 import {
   Card,
@@ -171,7 +170,6 @@ export default function WorkspaceSettingsPage() {
     router.replace(ROUTES.entry);
   }
 
-  const planId = billing?.subscription.planId ?? 'free';
 
   return (
     <div className="flex flex-col gap-4">
@@ -253,7 +251,7 @@ export default function WorkspaceSettingsPage() {
           <CardHeader>
             <CardTitle className="text-base">תוכנית</CardTitle>
             <CardDescription>
-              {planDisplayName(planId)} · {billing?.subscription.status ?? 'active'}
+              {billing?.subscription.planName ?? 'לא ידוע'} · {billing?.subscription.status ?? 'active'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

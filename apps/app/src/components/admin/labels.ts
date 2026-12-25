@@ -1,5 +1,4 @@
 import {
-  DEFAULT_PRICING_PLANS,
   SystemRole,
   type AuditAction,
   type BillingDocumentType,
@@ -14,11 +13,6 @@ import {
   type WorkspaceStatus,
 } from '@kodem/contracts';
 import type { StatusVariant } from '@kodem/design-system/components/ui/status';
-
-/** Plans an admin can assign (Beta included; it is never sold). */
-export const PLAN_OPTIONS = DEFAULT_PRICING_PLANS.filter((plan) => plan.active)
-  .sort((a, b) => a.position - b.position)
-  .map((plan) => ({ value: plan.id, label: plan.name }));
 
 type StatusLabel = { label: string; status: StatusVariant };
 

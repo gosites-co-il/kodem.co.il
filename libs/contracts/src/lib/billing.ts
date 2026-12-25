@@ -4,6 +4,7 @@ export interface BillingSnapshot {
   configured: boolean;
   subscription: {
     planId: PlanId;
+    planName: string;
     status: SubscriptionStatus;
   };
   entitlements: ResolvedEntitlements;

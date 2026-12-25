@@ -36,6 +36,7 @@ export const ENTRY_ROUTES = {
   admin: '/admin',
   adminWorkspaces: '/admin/workspaces',
   adminUsers: '/admin/users',
+  adminPricing: '/admin/pricing',
   crm: '/crm',
   conversations: '/conversations',
   terms: '/terms',
