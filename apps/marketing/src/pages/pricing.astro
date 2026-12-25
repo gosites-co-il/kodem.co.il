@@ -1,12 +1,15 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { PricingPage } from '../components/pages/PricingPage';
+import { plansForBuild } from '../lib/pricing';
+
+const plans = await plansForBuild();
 ---
 
 <SiteLayout
   title="מחירון — KODEM"
-  description="Starter, Growth ו-Pro. לידים ללא הגבלה, AI בעברית וליווי הקמה."
+  description={[plans.map((plan) => plan.name).join(', '), 'לידים ללא הגבלה, AI בעברית וליווי הקמה.'].filter(Boolean).join('. ')}
   path="/pricing"
 >
-  <PricingPage client:load />
+  <PricingPage plans={plans} client:load />
 </SiteLayout>

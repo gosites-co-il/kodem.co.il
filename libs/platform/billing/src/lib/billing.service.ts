@@ -9,6 +9,7 @@ import { publicPricingPlans } from '@kodem/contracts';
 import {
   defaultPlanCatalog,
   EntitlementsService,
+  resolvePlan,
   SubscriptionService,
   type PlanCatalog,
   type SubscriptionRepository,
@@ -38,10 +39,13 @@ export class UnconfiguredBillingProvider implements BillingProvider {
       this.entitlements.resolve(workspaceId),
     ]);
 
+    const plan = await resolvePlan(this.plans, entitlements.planId);
+
     return {
       configured: false,
       subscription: {
         planId: entitlements.planId,
+        planName: plan.name,
         status: subscription?.status ?? 'active',
       },
       entitlements,

@@ -10,6 +10,7 @@ import { useAuth } from '../../providers/auth-provider';
 const LINKS = [
   { href: ROUTES.adminWorkspaces, label: 'סביבות עבודה' },
   { href: ROUTES.adminUsers, label: 'משתמשים' },
+  { href: ROUTES.adminPricing, label: 'חבילות' },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -32,7 +33,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">ניהול</h1>
         <p className="text-sm text-muted-foreground">
-          סביבות עבודה ומשתמשים בכל המערכת
+          סביבות עבודה, משתמשים וחבילות בכל המערכת
         </p>
       </div>
       <div className="flex gap-1 border-b">

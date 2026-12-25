@@ -1,6 +1,9 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { AgenciesPage } from '../components/pages/AgenciesPage';
+import { plansForBuild } from '../lib/pricing';
+
+const plans = await plansForBuild();
 ---
 
 <SiteLayout
@@ -8,5 +11,5 @@ import { AgenciesPage } from '../components/pages/AgenciesPage';
   description="מערכת לסוכנויות: מענה ללידים, משפך מכירות ודיווח מהפרסום עד הקופה — עם תוכנית Pro שמתאימה לנפח גבוה."
   path="/agencies"
 >
-  <AgenciesPage client:load />
+  <AgenciesPage plans={plans} client:load />
 </SiteLayout>

@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import {
-  planDisplayName,
   type AdminBusinessProfile,
   type PlanId,
   type UsageMetric,
@@ -24,10 +23,10 @@ import {
   CONNECTION_STATUS,
   INTEGRATION_LABELS,
   MODULE_LABELS,
-  PLAN_OPTIONS,
   SUBSCRIPTION_STATUS,
   WORKSPACE_STATUS,
 } from '../labels';
+import { usePricingPlans } from '../use-pricing-plans';
 import { Empty, Facts, Section } from './section';
 
 type Props = { profile: AdminBusinessProfile };
@@ -93,7 +92,7 @@ export function SubscriptionSection({
   onPlanChange,
 }: Props & { busy: boolean; onPlanChange: (planId: PlanId) => void }) {
   const { subscription, planId } = profile;
-  const known = PLAN_OPTIONS.some((option) => option.value === planId);
+  const { planOptions } = usePricingPlans();
   return (
     <Section title="חבילה" action={<Status {...SUBSCRIPTION_STATUS[subscription.status]} />}>
       <Facts
@@ -108,8 +107,7 @@ export function SubscriptionSection({
               aria-label="תוכנית"
               onChange={(event) => onPlanChange(event.target.value)}
             >
-              {known ? null : <option value={planId}>{planDisplayName(planId)}</option>}
-              {PLAN_OPTIONS.map((option) => (
+              {planOptions(planId).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -237,6 +235,7 @@ function StatusList({
 
 export function OwnedWorkspacesSection({ profile }: Props) {
   const { ownedWorkspaces, workspace } = profile;
+  const { planName } = usePricingPlans();
   return (
     <Section title={`הסביבות של הלקוח (${ownedWorkspaces.length})`}>
       <Table>
@@ -271,7 +270,7 @@ export function OwnedWorkspacesSection({ profile }: Props) {
               <TableCell>
                 <Status {...WORKSPACE_STATUS[item.status]} />
               </TableCell>
-              <TableCell>{planDisplayName(item.planId)}</TableCell>
+              <TableCell>{planName(item.planId)}</TableCell>
               <TableCell>{formatNumber(item.memberCount)}</TableCell>
               <TableCell>{formatNumber(item.conversationCount)}</TableCell>
               <TableCell>{formatNumber(item.leadCount)}</TableCell>
