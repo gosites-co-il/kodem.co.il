@@ -48,7 +48,7 @@ export function FoundPages({
 
   function addPage(url: string) {
     if (![...found.pages, ...added].some((page) => page.url === url)) {
-      setAdded([...added, { url, suggested: false, deleted: false }]);
+      setAdded([...added, { url, priority: 1, deleted: false }]);
     }
     setSelected(new Set(selected).add(url));
   }
@@ -179,18 +179,20 @@ function pagesLeft({ quota }: SitePagesView): number | null {
   return quota.limit === null ? null : Math.max(0, quota.limit - quota.used);
 }
 
-/** Replacing turns off every page that is not selected, so the earlier choice stays. */
+/** Everything the plan allows. Replacing turns off every page that is not selected, so the earlier choice comes first. */
 function initialChoice(found: SiteDiscoveryView, view: SitePagesView): { added: DiscoveredPage[]; selected: Set<string> } {
   const allowed = Math.min(pagesLeft(view) ?? Infinity, view.maxPagesPerCrawl);
   const chosen = view.pages.filter((page) => page.sourceId === found.source.id && page.status === 'active');
   const known = new Set(found.pages.map((page) => page.url));
   const selected = new Set(chosen.map((page) => page.url));
-  for (const page of found.pages) {
-    if (page.suggested && selected.size < allowed) selected.add(page.url);
+  const byPriority = found.pages.filter((page) => !page.deleted).sort((a, b) => a.priority - b.priority);
+  for (const page of byPriority) {
+    if (selected.size >= allowed) break;
+    selected.add(page.url);
   }
   const added = chosen
     .filter((page) => !known.has(page.url))
-    .map(({ url, title }) => ({ url, title: title ?? undefined, suggested: false, deleted: false }));
+    .map(({ url, title }) => ({ url, title: title ?? undefined, priority: 1 as const, deleted: false }));
   return { added, selected };
 }
 

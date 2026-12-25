@@ -6,7 +6,7 @@ const source = (crawl: Partial<SiteCrawlView>): SiteSourceView => ({
   id: 's', kind: 'website', baseUrl: 'https://site.co.il/', host: 'site.co.il', lastCrawledAt: null, every: 'off', nextCrawlAt: null,
   crawl: {
     id: 'c', sourceId: 's', status: 'running', mode: 'replace', total: 40, processed: 12, saved: 10, failed: 2,
-    failures: [], errorCode: null, finishedAt: null, analysis: null, ...crawl,
+    failures: [], errorCode: null, finishedAt: null, analysis: null, automatic: false, ...crawl,
   },
 });
 const show = (crawl: Partial<SiteCrawlView>, canEdit = true, lastCrawledAt: string | null = null) => {
@@ -22,6 +22,23 @@ describe('CrawlStatus', () => {
     expect(screen.getByText('נסרקו 12 מתוך 40 דפים ב-site.co.il')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'ביטול' }));
     expect(onCancel).toHaveBeenCalledWith('c');
+  });
+
+  it('says that a crawl started by itself', () => {
+    show({ automatic: true });
+    expect(screen.getByText(/הסריקה התחילה אוטומטית/)).toBeTruthy();
+    cleanup();
+    show({});
+    expect(screen.queryByText(/הסריקה התחילה אוטומטית/)).toBeNull();
+  });
+
+  it('announces a first crawl that did not start yet', () => {
+    const actions = { onCancel: jest.fn(), onPublish: jest.fn(), onRemove: jest.fn() };
+    const waiting = { ...source({}), crawl: null, nextCrawlAt: '2026-12-25T10:00:00Z' };
+    const { rerender, container } = render(<CrawlStatus source={waiting} canEdit busy={false} {...actions} />);
+    expect(screen.getByText(/site.co.il תתחיל בעוד רגע/)).toBeTruthy();
+    rerender(<CrawlStatus source={{ ...waiting, every: 'monthly' }} canEdit busy={false} {...actions} />);
+    expect(container.textContent).toBe('');
   });
 
   it('lets the owner decide when many pages failed', () => {

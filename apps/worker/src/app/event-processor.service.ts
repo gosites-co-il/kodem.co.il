@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { KodemEvent } from '@kodem/contracts';
+import { KodemEvent, type Workspace } from '@kodem/contracts';
 import { EVENT_TYPES } from '@kodem/events';
 import {
   PrismaEventStore,
@@ -13,7 +13,7 @@ import {
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
 import { ChannelAgentService, MAX_INTERRUPTIONS } from '@kodem/platform/agent';
-import { CrawlMailer } from '@kodem/platform/site-crawl';
+import { CrawlMailer, FirstCrawl } from '@kodem/platform/site-crawl';
 import { WorkspaceSetupService } from '@kodem/platform/workspace';
 import {
   toInsight,
@@ -47,6 +47,12 @@ function payloadString(payload: unknown, key: string): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
 }
 
+/** A business was approved, or the guest who approved it signed up. */
+export function opensWorkspace({ type, payload }: Pick<KodemEvent, 'type' | 'payload'>): boolean {
+  if (type === EVENT_TYPES.WORKSPACE_CREATED) return true;
+  return type === EVENT_TYPES.WORKSPACE_UPDATED && (payload as { claimed?: unknown } | null)?.claimed === true;
+}
+
 @Injectable()
 export class EventProcessorService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(EventProcessorService.name);
@@ -59,6 +65,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   private readonly setupService = new WorkspaceSetupService();
   private readonly channelAgent = new ChannelAgentService();
   private readonly crawlMailer = new CrawlMailer();
+  private readonly firstCrawl = new FirstCrawl();
   private readonly agentActivity = new AgentActivityRepository();
   private interval?: ReturnType<typeof setInterval>;
   private current: Promise<number> | null = null;
@@ -163,6 +170,15 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
     }
   }
 
+  /** Only asks for it: the crawler finds the pages. Setup goes on without it. */
+  private async requestFirstCrawl(workspace: Workspace): Promise<void> {
+    try {
+      if (await this.firstCrawl.request(workspace)) this.logger.log(`First crawl requested for workspace ${workspace.id}`);
+    } catch (error) {
+      this.logger.error(`First crawl not requested for ${workspace.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   private async processEvent(event: KodemEvent): Promise<void> {
     try {
       const workspace = await this.workspaceRepo.findById(event.workspaceId);
@@ -196,6 +212,8 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
         await this.eventStore.markCompleted(event.id);
         return;
       }
+
+      if (opensWorkspace(event)) await this.requestFirstCrawl(workspace);
 
       const db = getPrismaClient();
       const eventCount = await db.event.count({

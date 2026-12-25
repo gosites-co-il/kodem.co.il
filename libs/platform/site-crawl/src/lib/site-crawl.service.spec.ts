@@ -101,9 +101,9 @@ describe('SiteCrawlService sources', () => {
     expect(upsertSource).toHaveBeenCalledWith({ workspaceId: WS, kind: 'website', baseUrl: HOME, host: 'site.co.il' });
     expect(view.complete).toBe(true);
     expect(view.pages).toEqual([
-      { url: HOME, title: 'בית', suggested: true, deleted: false },
-      { url: `${HOME}services`, suggested: false, deleted: true },
-      { url: `${HOME}blog/1`, suggested: false, deleted: false },
+      { url: HOME, title: 'בית', priority: 0, deleted: false },
+      { url: `${HOME}services`, priority: 0, deleted: true },
+      { url: `${HOME}blog/1`, priority: 2, deleted: false },
     ]);
   });
 

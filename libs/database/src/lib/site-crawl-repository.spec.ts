@@ -641,6 +641,46 @@ const replaceAll = (state: PublishState): PublishPlan => {
       expect(await repo.claimDueSource(at, lease)).toBeNull();
     });
 
+    describe('the first crawl', () => {
+      const request = (baseUrl = BASE) => repo.requestFirstCrawl({ workspaceId: ws, baseUrl, host: 's.co.il' }, at);
+      const waiting = () => db.siteSource.findMany({ where: { workspaceId: ws, nextCrawlAt: { not: null } }, select: { baseUrl: true } });
+
+      it('is due once, and asked for once', async () => {
+        expect(await Promise.all([request(), request()])).toEqual(expect.arrayContaining([true, false]));
+        const claimed = await repo.claimDueSource(at, lease);
+        expect(claimed).toMatchObject({ workspaceId: ws, baseUrl: BASE, every: 'off' });
+        if (!claimed) return;
+        await start(claimed.sourceId, urls(1));
+        await repo.moveSchedule(claimed, null);
+        expect(await waiting()).toEqual([]);
+        expect(await request()).toBe(false);
+        expect(await repo.claimDueSource(at, lease)).toBeNull();
+      });
+
+      it('gives way to a crawl the owner started, also after it was canceled', async () => {
+        await request();
+        const { id } = await source();
+        const crawl = await start(id, urls(1));
+        expect(await waiting()).toEqual([]);
+        await repo.cancel(ws, crawl.id);
+        expect(await request()).toBe(false);
+      });
+
+      it('follows a corrected address', async () => {
+        await request('https://typo.co.il/');
+        expect(await request()).toBe(true);
+        expect(await waiting()).toEqual([{ baseUrl: BASE }]);
+      });
+
+      it('leaves a schedule alone', async () => {
+        const { id } = await source();
+        await repo.setSchedule(ws, id, 'weekly', lease);
+        expect(await request()).toBe(false);
+        await start(id, urls(1));
+        expect((await repo.getSource(ws, id)).nextCrawlAt).toBe(lease.toISOString());
+      });
+    });
+
     it('belongs to its workspace', async () => {
       const { id } = await source();
       await expect(repo.setSchedule(await newWorkspace(), id, 'off', null)).rejects.toBeInstanceOf(SiteCrawlNotFoundError);

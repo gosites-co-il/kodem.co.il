@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SitePagesView } from '@kodem/contracts';
 import { api, isApiError } from '../../lib/api';
-import { isAnalyzing, isCrawling } from './crawl-status';
+import { isAnalyzing, isCrawling, isWaiting } from './crawl-status';
 
 const POLL_MS = 2000;
 
@@ -25,7 +25,7 @@ export function useSitePages() {
     void load();
   }, [load]);
 
-  const active = view?.sources.some((source) => isCrawling(source.crawl) || isAnalyzing(source.crawl)) ?? false;
+  const active = view?.sources.some((source) => isWaiting(source) || isCrawling(source.crawl) || isAnalyzing(source.crawl)) ?? false;
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => void load(), POLL_MS);

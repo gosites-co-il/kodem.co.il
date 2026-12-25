@@ -1,4 +1,4 @@
-import { isPageAddress, isSameSite, isSuggestedPage, normalizePageUrl } from './page-url';
+import { byPriority, isPageAddress, isSameSite, isSuggestedPage, normalizePageUrl } from './page-url';
 
 const ENCODED = 'https://site.co.il/%D7%A9%D7%99%D7%A8%D7%95%D7%AA%D7%99%D7%9D';
 
@@ -42,6 +42,13 @@ describe('isSuggestedPage', () => {
   });
   it.each(['/blog/post-1', '/privacy', '/blog/how-to-choose-a-service'])('does not suggest %s', (path) => {
     expect(isSuggestedPage(normalizePageUrl(path, 'https://site.co.il') as string)).toBe(false);
+  });
+});
+
+describe('byPriority', () => {
+  it('puts business pages first, and the blog and legal pages last', () => {
+    const urls = ['/blog/1', '/privacy', '/team', '/services', '/gallery', '/'].map((path) => `https://site.co.il${path}`);
+    expect(byPriority(urls).map((url) => new URL(url).pathname)).toEqual(['/services', '/', '/team', '/gallery', '/blog/1', '/privacy']);
   });
 });
 

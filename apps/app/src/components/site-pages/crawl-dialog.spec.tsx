@@ -15,10 +15,10 @@ const found = (more: Partial<SiteDiscoveryView> = {}): SiteDiscoveryView => ({
   source: { id: 'src', kind: 'website', baseUrl: HOME, host: 'site.co.il', lastCrawledAt: null, every: 'off', nextCrawlAt: null, crawl: null },
   complete: true,
   pages: [
-    { url: HOME, title: 'בית', suggested: true, deleted: false },
-    { url: `${HOME}services`, title: 'שירותים', suggested: true, deleted: false },
-    { url: `${HOME}blog/1`, title: 'פוסט', suggested: false, deleted: false },
-    { url: `${HOME}old`, title: 'ישן', suggested: false, deleted: true },
+    { url: HOME, title: 'בית', priority: 0, deleted: false },
+    { url: `${HOME}services`, title: 'שירותים', priority: 0, deleted: false },
+    { url: `${HOME}blog/1`, title: 'פוסט', priority: 2, deleted: false },
+    { url: `${HOME}old`, title: 'ישן', priority: 1, deleted: true },
   ],
   ...more,
 });
@@ -43,14 +43,23 @@ afterEach(() => {
 });
 
 describe('CrawlDialog', () => {
-  it('starts with the business pages selected', async () => {
+  it('starts with all pages selected, except one that was deleted', async () => {
     start.mockResolvedValue({ crawl: {} as never });
     const onStarted = await open();
-    expect(screen.getByText('נבחרו 2 · נשארו 30 החודש')).toBeTruthy();
+    expect(screen.getByText('נבחרו 3 · נשארו 30 החודש')).toBeTruthy();
     expect(screen.getByRole('treeitem', { name: /ישן/ }).textContent).toContain('נמחק בעבר');
     fireEvent.click(startButton());
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src', mode: 'replace', urls: [HOME, `${HOME}services`] }));
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src', mode: 'replace', urls: [HOME, `${HOME}services`, `${HOME}blog/1`] }));
+  });
+
+  it('selects the most useful pages when not all of them fit', async () => {
+    start.mockResolvedValue({ crawl: {} as never });
+    const { pages } = found();
+    await open(view({ pages: [], maxPagesPerCrawl: 2 }), found({ pages: [pages[2], pages[1], pages[0]] }));
+    fireEvent.click(startButton());
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(start.mock.calls[0][0].urls).toEqual([`${HOME}services`, HOME]);
   });
 
   it('keeps the pages chosen before selected, also one that discovery missed', async () => {
@@ -111,7 +120,7 @@ describe('CrawlDialog', () => {
     add('https://other.com/x');
     expect(screen.getByText('אפשר להוסיף כאן רק דפים מ-site.co.il')).toBeTruthy();
     add('/hidden');
-    expect(screen.getByText('נבחרו 3 · נשארו 30 החודש')).toBeTruthy();
+    expect(screen.getByText('נבחרו 4 · נשארו 30 החודש')).toBeTruthy();
   });
 
   it('says how to unblock a site that gave no pages', async () => {

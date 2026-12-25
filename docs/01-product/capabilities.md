@@ -22,7 +22,7 @@ Concept: [`vision.md`](../00-foundation/vision.md). Gaps per step of the flow: [
 |------------|-------|
 | Business discovery | By business name or link; the owner confirms and edits during onboarding |
 | AI Agent in WhatsApp, Instagram, Messenger, Telegram | Grounded answers, handoff to a person, lead capture. Failed sends are retried, then the owner is emailed. Connecting WhatsApp or Telegram also configures the Channel; Instagram and Messenger need it configured separately, or replies fail |
-| Website pages | The owner picks pages by the site map, adds missing or external pages, and sees what was read at `/workspace/business/pages`. Crawls run in the background and email the members when they end. Paid plans can merge and crawl on a schedule. AI suggests facts from the pages; the owner approves them. Pages built only by JavaScript are not read. Quotas are temporary |
+| Website pages | When a new customer approves the business, the website is crawled once by itself, up to what the plan allows. The owner can also pick pages by the site map, add missing or external pages, and see what was read at `/workspace/business/pages`. Crawls run in the background and email the members when they end. Paid plans can merge and crawl on a schedule. AI suggests facts from the pages; the owner approves them. Pages built only by JavaScript are not read. Quotas are temporary |
 | Business knowledge | Owner and Admin confirm, correct, add and remove the facts the Agent answers from, on the business profile page |
 | Agent controls | Off until the owner tries the agent and turns it on; then on/off per Workspace, Channel and conversation; custom handoff message |
 | Try your Agent | Chat with the Agent before connecting a Channel |

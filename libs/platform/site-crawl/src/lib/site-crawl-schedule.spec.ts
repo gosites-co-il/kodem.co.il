@@ -1,6 +1,6 @@
 import type { SiteCrawlEvery, WorkspaceId } from '@kodem/contracts';
 import { SiteCrawlActiveError, SiteQuotaExceededError, type DueSource, type SiteCrawlRepository } from '@kodem/database';
-import { SiteCrawlScheduler, nextCrawlAt, scheduledUrls } from './site-crawl-schedule';
+import { SiteCrawlScheduler, firstCrawlUrls, nextCrawlAt, scheduledUrls } from './site-crawl-schedule';
 
 const HOME = 'https://site.co.il/';
 const now = new Date('2026-12-24T10:00:00Z');
@@ -43,6 +43,23 @@ describe('scheduledUrls', () => {
   it('adds 20 new pages at most in one round', () => {
     const discovered = Array.from({ length: 900 }, (_, i) => `${HOME}product/${i}`);
     expect(scheduledUrls({ ...input, active: [HOME], discovered, maxPages: 1000, remaining: 1000 })).toHaveLength(21);
+  });
+});
+
+describe('firstCrawlUrls', () => {
+  const discovered = [HOME, `${HOME}blog/1`, `${HOME}team`, `${HOME}services`];
+  const input = { baseUrl: HOME, discovered, excluded: [] as string[], remaining: 100, maxPages: 100 };
+
+  it('fills the plan, business pages first', () => {
+    expect(firstCrawlUrls(input)).toEqual([HOME, `${HOME}services`, `${HOME}team`, `${HOME}blog/1`]);
+    expect(firstCrawlUrls({ ...input, remaining: 3 })).toEqual([HOME, `${HOME}services`, `${HOME}team`]);
+    expect(firstCrawlUrls({ ...input, maxPages: 1 })).toEqual([HOME]);
+  });
+
+  it('leaves out deleted pages, and tries the home page when no page was found', () => {
+    expect(firstCrawlUrls({ ...input, excluded: [`${HOME}team`] })).not.toContain(`${HOME}team`);
+    expect(firstCrawlUrls({ ...input, discovered: [] })).toEqual([HOME]);
+    expect(firstCrawlUrls({ ...input, discovered: [], excluded: [HOME] })).toEqual([]);
   });
 });
 
@@ -96,6 +113,24 @@ describe('SiteCrawlScheduler', () => {
     await t.run();
     expect(t.createCrawl).not.toHaveBeenCalled();
     expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), nextMonth);
+  });
+
+  it('runs the first crawl of a website once, also on Free, up to the plan', async () => {
+    const urls = Array.from({ length: 50 }, (_, i) => ({ url: `${HOME}page/${i}` }));
+    const t = setup({ due: { every: 'off' }, planId: 'free', active: [], used: 5, limit: 30, discover: async () => ({ urls, complete: true }) });
+    await t.run();
+    expect(t.createCrawl).toHaveBeenCalledWith(expect.objectContaining({ requestedBy: null, scanners: 1, urls: urls.slice(0, 25).map(({ url }) => url) }));
+    expect(t.moveSchedule).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'src' }), null);
+  });
+
+  it('gives up a first crawl that has no quota or meets an open crawl', async () => {
+    const full = setup({ due: { every: 'off' }, used: 200 });
+    await full.run();
+    expect(full.createCrawl).not.toHaveBeenCalled();
+    expect(full.moveSchedule).toHaveBeenCalledWith(expect.anything(), null);
+    const open = setup({ due: { every: 'off' }, createCrawl: async () => Promise.reject(new SiteCrawlActiveError()) });
+    await open.run();
+    expect(open.moveSchedule).toHaveBeenCalledWith(expect.anything(), null);
   });
 
   it('skips this round when a crawl is open', async () => {

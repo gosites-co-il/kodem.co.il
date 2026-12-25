@@ -10,6 +10,11 @@ export function isCrawling(crawl: SiteCrawlView | null): boolean {
   return crawl?.status === 'pending' || crawl?.status === 'running';
 }
 
+/** The first crawl of a new customer's website, which starts by itself within a minute or two. */
+export function isWaiting(source: SiteSourceView): boolean {
+  return !source.crawl && source.every === 'off' && source.nextCrawlAt !== null;
+}
+
 export function isAnalyzing(crawl: SiteCrawlView | null): boolean {
   return crawl?.analysis === 'pending' || crawl?.analysis === 'running';
 }
@@ -28,6 +33,13 @@ type PanelProps<Action extends keyof Props> = { crawl: SiteCrawlView } & Pick<Pr
 /** What the latest crawl of a source needs the owner to know. Nothing after a clean one. */
 export function CrawlStatus({ source, ...actions }: Props) {
   const { crawl, host } = source;
+  if (isWaiting(source)) {
+    return (
+      <p className="rounded-md border p-4 text-sm" role="status">
+        הסריקה הראשונה של {host} תתחיל בעוד רגע, בלי שתצטרכו לעשות דבר.
+      </p>
+    );
+  }
   if (!crawl) return null;
   if (isCrawling(crawl)) return <CrawlProgress crawl={crawl} host={host} {...actions} />;
   if (crawl.status === 'awaiting_approval') return <ApprovalRequest crawl={crawl} host={host} {...actions} />;
@@ -57,6 +69,9 @@ function CrawlProgress({ crawl, host, canEdit, busy, onCancel }: PanelProps<'onC
       <p className="text-sm text-muted-foreground">
         {crawl.saved} נשמרו · {crawl.failed} נכשלו. המידע הקיים נשאר פעיל עד סוף הסריקה.
       </p>
+      {crawl.automatic ? (
+        <p className="text-sm text-muted-foreground">הסריקה התחילה אוטומטית, לפי מספר הדפים בתוכנית שלכם.</p>
+      ) : null}
     </section>
   );
 }

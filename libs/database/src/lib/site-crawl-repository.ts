@@ -233,11 +233,41 @@ export class SiteCrawlRepository {
     if (count === 0) throw new SiteCrawlNotFoundError();
   }
 
+  /**
+   * Asks for one crawl of the workspace's website, without a schedule: `every` stays 'off'.
+   * False when this address was already crawled, asked for or scheduled.
+   */
+  async requestFirstCrawl(
+    input: { workspaceId: WorkspaceId; baseUrl: string; host: string },
+    at: Date,
+  ): Promise<boolean> {
+    const { workspaceId, baseUrl, host } = input;
+    const kind: SiteSourceKind = 'website';
+    return this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+      // The owner corrected the address before the crawl of the old one started.
+      await tx.siteSource.updateMany({
+        where: { workspaceId, kind, every: 'off', baseUrl: { not: baseUrl }, nextCrawlAt: { not: null } },
+        data: { nextCrawlAt: null },
+      });
+      const source = await tx.siteSource.upsert({
+        where: { workspaceId_kind_baseUrl: { workspaceId, kind, baseUrl } },
+        update: {},
+        create: { id: `ssrc_${crypto.randomUUID()}`, workspaceId, kind, baseUrl, host },
+      });
+      const { count } = await tx.siteSource.updateMany({
+        where: { id: source.id, workspaceId, every: 'off', nextCrawlAt: null, crawls: { none: {} } },
+        data: { nextCrawlAt: at },
+      });
+      return count > 0;
+    }, TX);
+  }
+
   /** Takes a source whose time came, and hides it from other instances until `lease`. */
   async claimDueSource(now: Date, lease: Date): Promise<DueSource | null> {
     return this.db.$transaction(async (tx) => {
       const [found] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id" FROM "SiteSource" WHERE "nextCrawlAt" <= ${now} AND "every" <> 'off'
+        SELECT "id" FROM "SiteSource" WHERE "nextCrawlAt" <= ${now}
         ORDER BY "nextCrawlAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!found) return null;
       const row = await tx.siteSource.findUniqueOrThrow({ where: { id: found.id } });
@@ -254,7 +284,7 @@ export class SiteCrawlRepository {
   }
 
   /** The next round of a claimed source, unless the owner changed its schedule meanwhile. */
-  async moveSchedule({ workspaceId, sourceId, every }: DueSource, next: Date): Promise<void> {
+  async moveSchedule({ workspaceId, sourceId, every }: DueSource, next: Date | null): Promise<void> {
     await this.db.siteSource.updateMany({ where: { id: sourceId, workspaceId, every }, data: { nextCrawlAt: next } });
   }
 
@@ -313,6 +343,11 @@ export class SiteCrawlRepository {
           idempotencyKey,
           quotaReserved: urls.length,
         },
+      });
+      // No need for the automatic first crawl any more.
+      await tx.siteSource.updateMany({
+        where: { id: sourceId, workspaceId, every: 'off', nextCrawlAt: { not: null } },
+        data: { nextCrawlAt: null },
       });
       await saveEvent(tx, workspaceId, 'setup.site_crawl.started', {
         crawlId: row.id,

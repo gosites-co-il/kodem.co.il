@@ -6,7 +6,7 @@ import {
   type FirstSchedule,
   type SiteCrawlRepository,
 } from '@kodem/database';
-import { isSuggestedPage } from '@kodem/engines/site-crawl';
+import { byPriority, isSuggestedPage } from '@kodem/engines/site-crawl';
 import type { DiscoveryResult } from './site-discovery';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -45,6 +45,20 @@ export function scheduledUrls(input: {
   const business = [...urls].filter(isSuggestedPage);
   const others = [...urls].filter((url) => !isSuggestedPage(url));
   return [...business, ...others].slice(0, Math.max(0, Math.min(input.remaining, input.maxPages)));
+}
+
+/** As many pages as the plan allows, the most useful first. */
+export function firstCrawlUrls(input: {
+  baseUrl: string;
+  discovered: string[];
+  excluded: string[];
+  remaining: number;
+  maxPages: number;
+}): string[] {
+  // A site that shows no pages: trying its home page tells the owner why.
+  const found = input.discovered.length ? input.discovered : [input.baseUrl];
+  const excluded = new Set(input.excluded);
+  return byPriority(found.filter((url) => !excluded.has(url))).slice(0, Math.max(0, Math.min(input.remaining, input.maxPages)));
 }
 
 export interface ScheduleEntitlements {
@@ -87,18 +101,19 @@ export class SiteCrawlScheduler {
     return true;
   }
 
-  /** Starts the crawl when it can, and says when to look at the source again. */
-  private async start(source: DueSource, shutdown: AbortSignal, now: Date): Promise<Date> {
+  /** Starts the crawl when it can, and says when to look at the source again. A first crawl gets one chance. */
+  private async start(source: DueSource, shutdown: AbortSignal, now: Date): Promise<Date | null> {
     const { repo, entitlements, usage } = this.deps;
     const { workspaceId, sourceId } = source;
-    const regular = nextCrawlAt(source.every, now) ?? now;
+    const first = source.every === 'off';
+    const regular = nextCrawlAt(source.every, now);
 
     const plan = siteCrawlPlan((await entitlements.resolve(workspaceId)).planId);
-    if (!plan.scheduled) return regular;
+    if (!plan.scheduled && !first) return regular;
 
     const [period, limit] = await Promise.all([usage.period(workspaceId), entitlements.getLimit(workspaceId, 'site_pages')]);
     // Without a subscription the period ends now: wait a day at least.
-    const nextPeriod = new Date(Math.max(period.end.getTime(), now.getTime() + DAY_MS));
+    const nextPeriod = first ? null : new Date(Math.max(period.end.getTime(), now.getTime() + DAY_MS));
     const remaining = limit === null ? Infinity : limit - (await repo.pagesUsed(workspaceId, period.start));
     if (remaining <= 0) return nextPeriod;
 
@@ -112,7 +127,10 @@ export class SiteCrawlScheduler {
     ]);
     if (shutdown.aborted) return now;
     const discovered = found?.urls.map((page) => page.url) ?? [];
-    const urls = scheduledUrls({ active, discovered, known, excluded, remaining, maxPages: plan.maxPages });
+    const { maxPages } = plan;
+    const urls = first
+      ? firstCrawlUrls({ baseUrl: source.baseUrl, discovered, excluded, remaining, maxPages })
+      : scheduledUrls({ active, discovered, known, excluded, remaining, maxPages });
     if (urls.length === 0) return regular;
 
     try {

@@ -1,3 +1,5 @@
+import type { PagePriority } from '@kodem/contracts';
+
 const TRACKING_PARAM = /^(utm_.*|fbclid|gclid)$/i;
 
 /** One address per page, so the same page is never crawled or stored twice. */
@@ -47,16 +49,27 @@ const SUGGESTED_WORDS = [
 ];
 const NOT_SUGGESTED = /(^|\/)(blog|news|articles?|tags?|category|author|בלוג|מאמרים|חדשות)(\/|$)|privacy|cookie|accessibility|פרטיות|עוגיות|נגישות/;
 
-/** Likely to describe the business: selected by default, and crawled first. */
-export function isSuggestedPage(url: string): boolean {
-  if (!URL.canParse(url)) return false;
+/** How much a page is likely to tell about the business: the lower, the sooner it is crawled. */
+export function pagePriority(url: string): PagePriority {
+  if (!URL.canParse(url)) return 2;
   const { pathname } = new URL(url);
-  if (pathname === '/') return true;
+  if (pathname === '/') return 0;
   let path = pathname.toLowerCase();
   try {
     path = decodeURIComponent(pathname).toLowerCase();
   } catch {
     // A broken escape: compare the raw path.
   }
-  return !NOT_SUGGESTED.test(path) && SUGGESTED_WORDS.some((word) => path.includes(word));
+  if (NOT_SUGGESTED.test(path)) return 2;
+  return SUGGESTED_WORDS.some((word) => path.includes(word)) ? 0 : 1;
+}
+
+/** Likely to describe the business. */
+export function isSuggestedPage(url: string): boolean {
+  return pagePriority(url) === 0;
+}
+
+/** The order inside each priority stays. */
+export function byPriority(urls: string[]): string[] {
+  return ([0, 1, 2] as const).flatMap((priority) => urls.filter((url) => pagePriority(url) === priority));
 }

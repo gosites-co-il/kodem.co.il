@@ -609,6 +609,11 @@ export class WorkspaceSetupService {
 
     await this.userRepo.setActiveWorkspace(claimantUserId, workspace.id);
     await this.subscriptions.ensureForWorkspace(workspace.id);
+    await this.eventBus.emit({
+      type: EVENT_TYPES.WORKSPACE_UPDATED,
+      workspaceId: workspace.id,
+      payload: { claimed: true },
+    });
 
     const claimed = await this.requireWorkspace(workspace.id);
     return { workspace: claimed, membership };

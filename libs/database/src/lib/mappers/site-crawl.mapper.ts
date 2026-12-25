@@ -47,6 +47,7 @@ export function mapSiteCrawlRow(row: SiteCrawlRow, live?: { saved: number; faile
     failures: toFailures(row.failures),
     errorCode: row.errorCode as SiteCrawlErrorCode | null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
+    automatic: row.requestedBy === null,
     analysis: row.analysisStatus as SiteAnalysisStatus | null,
   };
 }

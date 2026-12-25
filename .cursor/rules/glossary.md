@@ -199,6 +199,8 @@ One run that reads selected pages of a Site Source and stores their text as vers
 
 A Site Crawl does not change the active pages until it is published. What it finds enters the Business Knowledge Model as unverified knowledge only.
 
+The first Site Crawl of a new customer's website starts by itself when the business is approved, up to what the plan allows.
+
 In Hebrew: סריקת אתר. The program that reads the pages is KodemBot.
 
 ---

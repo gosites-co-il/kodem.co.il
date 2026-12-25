@@ -104,6 +104,8 @@ export interface SiteCrawlView {
   failures: SitePageFailure[];
   errorCode: SiteCrawlErrorCode | null;
   finishedAt: string | null;
+  /** Started by the system and not by a member. */
+  automatic: boolean;
   analysis: SiteAnalysisStatus | null;
 }
 
@@ -114,6 +116,7 @@ export interface SiteSourceView {
   host: string;
   lastCrawledAt: string | null;
   every: SiteCrawlEvery;
+  /** With `every: 'off'`, the first crawl of a new customer's website, which starts by itself. */
   nextCrawlAt: string | null;
   /** The latest crawl, whatever its status. */
   crawl: SiteCrawlView | null;
@@ -144,11 +147,14 @@ export interface SitePagesView {
   maxPagesPerCrawl: number;
 }
 
+/** 0: likely to describe the business. 1: any other page. 2: blog, news and legal pages. */
+export type PagePriority = 0 | 1 | 2;
+
 export interface DiscoveredPage {
   url: string;
   title?: string;
-  /** Selected by default: likely to describe the business. */
-  suggested: boolean;
+  /** Pages are selected by default in this order, as far as the plan allows. */
+  priority: PagePriority;
   /** The owner deleted it before. */
   deleted: boolean;
 }

@@ -11,8 +11,8 @@ import {
   type WorkspaceId,
 } from '@kodem/contracts';
 import { SiteCrawlRepository } from '@kodem/database';
-import { isPublicHostname, safeFetch } from '@kodem/engines/discovery';
-import { isSameSite, isSuggestedPage, normalizePageUrl, planPublish } from '@kodem/engines/site-crawl';
+import { safeFetch } from '@kodem/engines/discovery';
+import { isSameSite, normalizePageUrl, pagePriority, planPublish } from '@kodem/engines/site-crawl';
 import { EntitlementsService } from '@kodem/platform/subscription';
 import { UsageService } from '@kodem/platform/usage';
 import {
@@ -21,6 +21,7 @@ import {
   SiteRightsNotConfirmedError,
   TooManyPagesError,
 } from './errors';
+import { publicPageUrl } from './public-page-url';
 import { discoverPages, type DiscoveryResult } from './site-discovery';
 import { firstSchedule, nextCrawlAt } from './site-crawl-schedule';
 import { SiteFetcher } from './site-fetcher';
@@ -78,10 +79,11 @@ export class SiteCrawlService {
     return {
       source,
       complete: found.complete,
-      pages: found.urls.map((page) => {
-        const deleted = deletedUrls.has(page.url);
-        return { ...page, deleted, suggested: !deleted && isSuggestedPage(page.url) };
-      }),
+      pages: found.urls.map((page) => ({
+        ...page,
+        deleted: deletedUrls.has(page.url),
+        priority: pagePriority(page.url),
+      })),
     };
   }
 
@@ -185,14 +187,6 @@ export class SiteCrawlService {
   deletePage(workspaceId: WorkspaceId, pageId: string): Promise<void> {
     return this.repo.deletePage(workspaceId, pageId);
   }
-}
-
-/** Owners type addresses without a scheme. */
-function publicPageUrl(raw: string): string {
-  const value = raw.trim();
-  const url = normalizePageUrl(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
-  if (!url || !isPublicHostname(new URL(url).hostname)) throw new InvalidSiteUrlError(raw);
-  return url;
 }
 
 function urlOfSource(raw: string, source: SiteSourceView): string {
