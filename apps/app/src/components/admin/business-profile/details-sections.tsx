@@ -36,6 +36,7 @@ const METRIC_LABELS: Record<UsageMetric, string> = {
   members: 'חברי צוות',
   events: 'אירועים',
   workspaces: 'סביבות',
+  site_pages: 'דפי אתר שנסרקו בתקופה',
 };
 
 export function BusinessSection({ profile }: Props) {

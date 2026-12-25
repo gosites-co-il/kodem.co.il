@@ -21,6 +21,7 @@ export const ENTRY_ROUTES = {
   workspaceSettingsFiles: '/workspace/settings/files',
   workspaceBusiness: '/workspace/business',
   workspaceBusinessTry: '/workspace/business/try',
+  workspaceBusinessPages: '/workspace/business/pages',
   /** @deprecated Prefer {@link ENTRY_ROUTES.workspaceIntegrationsConnections}. */
   workspaceSettingsConnections: '/workspace/integrations/connections',
   /** @deprecated Prefer {@link ENTRY_ROUTES.workspaceIntegrationsChannels}. */

@@ -65,6 +65,13 @@ import type {
   Recommendation,
   RoleName,
   SetupStateResponse,
+  SiteCrawlEvery,
+  SiteCrawlMode,
+  SiteCrawlView,
+  SiteDiscoveryView,
+  SitePageDetail,
+  SitePagesView,
+  SiteSourceView,
   Task,
   TaskStatus,
   UpdateContactInput,
@@ -1277,6 +1284,62 @@ export const api = {
       '/conversations/intake',
       { method: 'POST', body: JSON.stringify(body) },
     );
+  },
+
+  getSitePages() {
+    return request<SitePagesView>('/workspace/site-crawl/pages');
+  },
+
+  getSitePage(id: string) {
+    return request<{ page: SitePageDetail }>(`/workspace/site-crawl/pages/${id}`);
+  },
+
+  deleteSitePage(id: string) {
+    return request<void>(`/workspace/site-crawl/pages/${id}`, { method: 'DELETE' });
+  },
+
+  discoverSitePages(websiteUrl: string) {
+    return request<SiteDiscoveryView>('/workspace/site-crawl/discover', {
+      method: 'POST',
+      body: JSON.stringify({ websiteUrl }),
+    });
+  },
+
+  addSiteSource(body: { url: string; rightsConfirmed: boolean }) {
+    return request<{ source: SiteSourceView }>('/workspace/site-crawl/sources', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteSiteSource(sourceId: string) {
+    return request<void>(`/workspace/site-crawl/sources/${sourceId}`, { method: 'DELETE' });
+  },
+
+  setSiteSchedule(sourceId: string, every: SiteCrawlEvery) {
+    return request<{ source: SiteSourceView }>(`/workspace/site-crawl/sources/${sourceId}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify({ every }),
+    });
+  },
+
+  startSiteCrawl(body: { sourceId: string; urls: string[]; mode: SiteCrawlMode; idempotencyKey: string }) {
+    return request<{ crawl: SiteCrawlView }>('/workspace/site-crawl', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getSiteCrawl(id: string) {
+    return request<{ crawl: SiteCrawlView }>(`/workspace/site-crawl/${id}`);
+  },
+
+  cancelSiteCrawl(id: string) {
+    return request<{ crawl: SiteCrawlView }>(`/workspace/site-crawl/${id}/cancel`, { method: 'POST' });
+  },
+
+  publishSiteCrawl(id: string) {
+    return request<{ crawl: SiteCrawlView }>(`/workspace/site-crawl/${id}/publish`, { method: 'POST' });
   },
 
   getLegalStatus() {

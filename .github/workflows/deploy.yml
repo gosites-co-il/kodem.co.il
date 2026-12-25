@@ -56,8 +56,8 @@ jobs:
 
       - run: CI=true npx nx run-many -t lint --projects=app,api,worker
 
-      # Every project with a test target, not only the three apps linted above: the
-      # unit tests live in the libraries (app, api and worker have none).
+      # Every project with a test target, not only the three apps linted above: most
+      # unit tests live in the libraries.
       - run: CI=true npx nx run-many -t test
 
       - run: CI=true npx nx build marketing

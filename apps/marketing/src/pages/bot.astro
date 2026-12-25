@@ -1,0 +1,65 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout
+  title="KodemBot, הסורק של KODEM"
+  description="מי זה KodemBot, מתי הוא מבקר באתר, ואיך לאשר או לחסום אותו."
+  path="/bot"
+>
+  <article class="section-pad">
+    <div class="container-site max-w-3xl space-y-10 leading-relaxed">
+      <header class="space-y-4">
+        <h1 class="text-3xl font-extrabold sm:text-4xl">KodemBot, הסורק של KODEM</h1>
+        <p class="text-lg text-muted-foreground">
+          KodemBot קורא דפים באתר של עסק כדי שהסוכן של KODEM יכיר את העסק. הוא מבקר באתר רק אחרי שבעל עסק שמשתמש ב-KODEM ביקש את
+          זה.
+        </p>
+      </header>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-bold">איך הוא מתנהג</h2>
+        <ul class="list-disc space-y-2 ps-6">
+          <li>קורא דפים ציבוריים בלבד, ולא נכנס לאזורים שדורשים התחברות.</li>
+          <li>מציית ל-<bdi dir="ltr">robots.txt</bdi>, כולל <bdi dir="ltr">Crawl-delay</bdi>.</li>
+          <li>שולח לכל היותר כמה בקשות בשנייה, ומאט כשהאתר איטי או מבקש להאט.</li>
+          <li>שומר את הטקסט של הדף, ולא מנסה לעקוף חסימות או אימות אנושי.</li>
+        </ul>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-bold">איך מזהים אותו</h2>
+        <p>כל בקשה נשלחת עם השם הזה:</p>
+        <pre dir="ltr" class="overflow-x-auto rounded-lg border p-4 text-start text-sm"><code>KodemBot/1.0 (+https://kodem.co.il/bot)</code></pre>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-bold">איך מאשרים אותו</h2>
+        <p>
+          אם חומת אש או שירות הגנה חוסמים את הסריקה, הוסיפו כלל שמאשר בקשות שה-<bdi dir="ltr">User-Agent</bdi> שלהן מכיל
+          <bdi dir="ltr">KodemBot</bdi>.
+        </p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-bold">איך חוסמים אותו</h2>
+        <p>הוסיפו את השורות האלה לקובץ <bdi dir="ltr">robots.txt</bdi> של האתר:</p>
+        <pre dir="ltr" class="overflow-x-auto rounded-lg border p-4 text-start text-sm"><code>{'User-agent: KodemBot\nDisallow: /'}</code></pre>
+        <p>לשאלות אפשר לפנות דרך <a href="/contact" class="underline">עמוד צור קשר</a>.</p>
+      </section>
+
+      <section lang="en" dir="ltr" class="space-y-3 border-t pt-10 text-start">
+        <h2 class="text-xl font-bold">In English</h2>
+        <p>
+          KodemBot reads public pages of a business website so that KODEM's agent can learn about the business. It visits a site only
+          when a KODEM customer asks for it. It obeys <code>robots.txt</code> including <code>Crawl-delay</code>, sends at most a few
+          requests per second, slows down when the site does, and never tries to get around a block.
+        </p>
+        <p>
+          To allow it, permit requests whose User-Agent contains <code>KodemBot</code>. To block it, add a
+          <code>User-agent: KodemBot</code> group with <code>Disallow: /</code> to your <code>robots.txt</code>.
+        </p>
+      </section>
+    </div>
+  </article>
+</SiteLayout>

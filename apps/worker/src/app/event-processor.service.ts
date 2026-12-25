@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { KodemEvent } from '@kodem/contracts';
+import { KodemEvent, type Workspace } from '@kodem/contracts';
 import { EVENT_TYPES } from '@kodem/events';
 import {
   PrismaEventStore,
@@ -13,29 +13,44 @@ import {
 } from '@kodem/database';
 import { runEnginePipeline } from '@kodem/engines/pipeline';
 import { ChannelAgentService, MAX_INTERRUPTIONS } from '@kodem/platform/agent';
+import { CrawlMailer, FirstCrawl } from '@kodem/platform/site-crawl';
 import { WorkspaceSetupService } from '@kodem/platform/workspace';
 import {
   toInsight,
   toRecommendation,
   prioritize,
 } from '@kodem/workspace/bkm';
+import { runsJob } from './worker-jobs';
 
 /** Sign of life for the event in work; well inside the store's lease. */
 const CLAIM_RENEW_MS = 30_000;
 /** How often to look for events whose worker stopped. */
 const RECOVERY_CHECK_MS = 30_000;
 
-const MESSAGE_EVENTS = new Set<string>([
+const EVENTS_WITHOUT_INSIGHTS = new Set<string>([
   EVENT_TYPES.MESSAGE_SENT,
   EVENT_TYPES.MESSAGE_FAILED,
   EVENT_TYPES.CONVERSATION_CREATED,
   EVENT_TYPES.CONVERSATION_UPDATED,
+  // A crawl changes what we know only once it is analyzed: SITE_ANALYSIS_COMPLETED.
+  EVENT_TYPES.SITE_CRAWL_STARTED,
+  EVENT_TYPES.SITE_CRAWL_COMPLETED,
+  EVENT_TYPES.SITE_CRAWL_AWAITING_APPROVAL,
+  EVENT_TYPES.SITE_CRAWL_FAILED,
+  EVENT_TYPES.SITE_CRAWL_CANCELED,
+  EVENT_TYPES.SITE_PAGE_DELETED,
 ]);
 
 function payloadString(payload: unknown, key: string): string | undefined {
   if (typeof payload !== 'object' || payload === null) return undefined;
   const value = (payload as Record<string, unknown>)[key];
   return typeof value === 'string' && value ? value : undefined;
+}
+
+/** A business was approved, or the guest who approved it signed up. */
+export function opensWorkspace({ type, payload }: Pick<KodemEvent, 'type' | 'payload'>): boolean {
+  if (type === EVENT_TYPES.WORKSPACE_CREATED) return true;
+  return type === EVENT_TYPES.WORKSPACE_UPDATED && (payload as { claimed?: unknown } | null)?.claimed === true;
 }
 
 @Injectable()
@@ -49,6 +64,8 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   private readonly channelRepo = new WorkspaceChannelRepository();
   private readonly setupService = new WorkspaceSetupService();
   private readonly channelAgent = new ChannelAgentService();
+  private readonly crawlMailer = new CrawlMailer();
+  private readonly firstCrawl = new FirstCrawl();
   private readonly agentActivity = new AgentActivityRepository();
   private interval?: ReturnType<typeof setInterval>;
   private current: Promise<number> | null = null;
@@ -56,6 +73,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   private lastRecoveryCheck = 0;
 
   onModuleInit() {
+    if (!runsJob('events')) return;
     const pollMs = Number(process.env.WORKER_POLL_MS ?? 2000);
     this.logger.log(`Event processor started (poll every ${pollMs}ms)`);
     this.interval = setInterval(() => void this.poll(), pollMs);
@@ -78,7 +96,7 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
   }
 
   async processPending(): Promise<number> {
-    if (this.current || this.stopping) return 0;
+    if (this.current || this.stopping || !runsJob('events')) return 0;
     this.current = this.runPass();
     try {
       return await this.current;
@@ -152,6 +170,15 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
     }
   }
 
+  /** Only asks for it: the crawler finds the pages. Setup goes on without it. */
+  private async requestFirstCrawl(workspace: Workspace): Promise<void> {
+    try {
+      if (await this.firstCrawl.request(workspace)) this.logger.log(`First crawl requested for workspace ${workspace.id}`);
+    } catch (error) {
+      this.logger.error(`First crawl not requested for ${workspace.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   private async processEvent(event: KodemEvent): Promise<void> {
     try {
       const workspace = await this.workspaceRepo.findById(event.workspaceId);
@@ -178,12 +205,15 @@ export class EventProcessorService implements OnModuleInit, BeforeApplicationShu
         return;
       }
 
-      // Message traffic does not change the business picture: skip the
-      // insight pipeline for it.
-      if (MESSAGE_EVENTS.has(event.type)) {
+      // Messages and crawls do not change the business picture by themselves:
+      // skip the insight pipeline for them.
+      if (EVENTS_WITHOUT_INSIGHTS.has(event.type)) {
+        await this.crawlMailer.notify(event);
         await this.eventStore.markCompleted(event.id);
         return;
       }
+
+      if (opensWorkspace(event)) await this.requestFirstCrawl(workspace);
 
       const db = getPrismaClient();
       const eventCount = await db.event.count({

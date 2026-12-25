@@ -18,6 +18,7 @@ describe('subscription plans', () => {
       events: 500,
       ai_requests: 100,
       workspaces: 1,
+      site_pages: 30,
     });
   });
 

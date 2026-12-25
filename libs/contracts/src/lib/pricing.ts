@@ -55,7 +55,7 @@ export type PublicPricingPlan = Pick<
   | 'position'
 >;
 
-export const USAGE_METRICS: readonly UsageMetric[] = ['members', 'events', 'ai_requests', 'workspaces'];
+export const USAGE_METRICS: readonly UsageMetric[] = ['members', 'events', 'ai_requests', 'workspaces', 'site_pages'];
 
 export const ALL_MODULE_IDS: readonly ModuleId[] = [
   'crm',
@@ -84,6 +84,7 @@ const UNLIMITED: Record<UsageMetric, number | null> = {
   events: null,
   ai_requests: null,
   workspaces: null,
+  site_pages: null,
 };
 
 export const DEFAULT_PRICING_PLANS: readonly PricingPlan[] = [
@@ -99,7 +100,7 @@ export const DEFAULT_PRICING_PLANS: readonly PricingPlan[] = [
     vatIncluded: false,
     features: ['סוכן AI בעברית', 'CRM ותיבת שיחות', 'עד 2 חברי צוות'],
     modules: FREE_MODULES,
-    limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1 },
+    limits: { members: 2, events: 500, ai_requests: 100, workspaces: 1, site_pages: 30 },
     public: false,
     selfServe: true,
     active: true,
@@ -117,7 +118,7 @@ export const DEFAULT_PRICING_PLANS: readonly PricingPlan[] = [
     vatIncluded: false,
     features: ['כל המודולים', 'תודה שהייתם איתנו מההתחלה'],
     modules: [...ALL_MODULE_IDS],
-    limits: { members: 15, events: 50000, ai_requests: 5000, workspaces: 3 },
+    limits: { members: 15, events: 50000, ai_requests: 5000, workspaces: 3, site_pages: 500 },
     public: false,
     selfServe: false,
     active: true,
@@ -142,7 +143,7 @@ export const DEFAULT_PRICING_PLANS: readonly PricingPlan[] = [
       'ניהול תורים',
     ],
     modules: STARTER_MODULES,
-    limits: { members: 5, events: 5000, ai_requests: 1000, workspaces: 1 },
+    limits: { members: 5, events: 5000, ai_requests: 1000, workspaces: 1, site_pages: 200 },
     public: true,
     selfServe: true,
     active: true,
@@ -167,7 +168,7 @@ export const DEFAULT_PRICING_PLANS: readonly PricingPlan[] = [
       'ייצור תכנים עם AI',
     ],
     modules: GROWTH_MODULES,
-    limits: { members: 15, events: 50000, ai_requests: 10000, workspaces: 3 },
+    limits: { members: 15, events: 50000, ai_requests: 10000, workspaces: 3, site_pages: 1000 },
     public: true,
     selfServe: true,
     active: true,

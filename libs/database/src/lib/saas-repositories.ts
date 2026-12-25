@@ -607,6 +607,14 @@ export class NotificationOutboxRepository {
     return mapNotificationOutboxRow(row);
   }
 
+  /** Whether this person was already sent the email that carries `data.key`. */
+  async wasQueued(workspaceId: WorkspaceId, to: string, key: string): Promise<boolean> {
+    const rows = await this.db.notificationOutbox.findMany({
+      where: { workspaceId, payload: { contains: key } },
+    });
+    return rows.map(mapNotificationOutboxRow).some(({ payload }) => payload.to === to && payload.data['key'] === key);
+  }
+
   async listPending(limit = 50): Promise<NotificationOutboxRecord[]> {
     const rows = await this.db.notificationOutbox.findMany({
       where: { status: 'pending' },

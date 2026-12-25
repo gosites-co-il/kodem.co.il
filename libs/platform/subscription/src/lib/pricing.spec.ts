@@ -72,6 +72,6 @@ describe('validatePricingPlan', () => {
 
   it('treats a missing limit as unlimited', () => {
     const result = validatePricingPlan({ ...base, limits: { members: 3 } });
-    expect('plan' in result && result.plan.limits).toEqual({ members: 3, events: null, ai_requests: null, workspaces: null });
+    expect('plan' in result && result.plan.limits).toEqual({ members: 3, events: null, ai_requests: null, workspaces: null, site_pages: null });
   });
 });

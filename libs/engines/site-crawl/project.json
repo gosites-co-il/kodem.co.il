@@ -1,0 +1,16 @@
+{
+  "name": "engines-site-crawl",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/engines/site-crawl/src",
+  "projectType": "library",
+  "tags": ["scope:engine", "type:feature"],
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/libs/engines/site-crawl"],
+      "options": {
+        "jestConfig": "libs/engines/site-crawl/jest.config.cts"
+      }
+    }
+  }
+}

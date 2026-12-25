@@ -1,4 +1,4 @@
-import { EventId, WorkspaceId } from './ids';
+import { createId, EventId, WorkspaceId } from './ids';
 
 export type EventType =
   | 'workspace.created'
@@ -39,7 +39,15 @@ export type EventType =
   | 'business_profile.sync.failed'
   | 'business_profile.field.updated'
   | 'setup.business_search.completed'
-  | 'setup.business_candidate.selected';
+  | 'setup.business_candidate.selected'
+  | 'setup.site_crawl.started'
+  | 'setup.site_crawl.completed'
+  | 'setup.site_crawl.awaiting_approval'
+  | 'setup.site_crawl.failed'
+  | 'setup.site_crawl.canceled'
+  | 'setup.site_page.deleted'
+  | 'setup.site_source.deleted'
+  | 'setup.site_analysis.completed';
 
 export type EventStatus = 'pending' | 'processing' | 'completed' | 'failed';
 
@@ -65,6 +73,24 @@ export interface CreateEventInput<
   type: EventType;
   workspaceId: WorkspaceId;
   payload: TPayload;
+}
+
+/**
+ * A new event, not saved yet. Use it with a store that joins a database
+ * transaction; everywhere else, emit through the event bus.
+ */
+export function createEvent<TPayload extends Record<string, unknown>>(
+  input: CreateEventInput<TPayload>,
+): KodemEvent<TPayload> {
+  return {
+    id: createId<'EventId'>('evt'),
+    type: input.type,
+    workspaceId: input.workspaceId,
+    payload: input.payload,
+    occurredAt: new Date(),
+    immutable: true,
+    status: 'pending',
+  };
 }
 
 export interface EventBus {

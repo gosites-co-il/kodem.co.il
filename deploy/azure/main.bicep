@@ -209,6 +209,13 @@ param apiMaxReplicas int = 3
 param appMinReplicas int = 1
 param appMaxReplicas int = 3
 
+@description('Replica bounds for the website crawler. Its replicas share one queue, and no website is ever read faster because there are more of them.')
+param crawlerMinReplicas int = 1
+param crawlerMaxReplicas int = 2
+
+@description('Copies the active website pages of each customer to a private storage container. The identity needs a role on it first: see the README.')
+param siteExportEnabled bool = false
+
 @description('Replica bounds for the marketing container app.')
 param marketingMinReplicas int = 1
 param marketingMaxReplicas int = 3
@@ -218,6 +225,7 @@ param marketingMaxReplicas int = 3
 // API_ORIGIN=http://kodem-api at build time and must resolve in dev and prod alike.
 var apiAppName = 'kodem-api'
 var workerAppName = 'kodem-worker'
+var crawlerAppName = 'kodem-crawler'
 var webAppName = 'kodem-app'
 var marketingAppName = 'kodem-marketing'
 var migrateJobName = 'kodem-migrate'
@@ -352,6 +360,41 @@ var managedIdentity = {
     '${identity.id}': {}
   }
 }
+
+// Only the managed identity opens it: no keys and no public access. Its role is granted
+// by hand, because the CI principal cannot create role assignments.
+resource siteStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = if (siteExportEnabled) {
+  name: 'kodem${environmentName}${uniqueString(resourceGroup().id)}'
+  location: location
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+  properties: {
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource siteStorageBlobs 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = if (siteExportEnabled) {
+  parent: siteStorage
+  name: 'default'
+}
+
+resource sitePagesContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = if (siteExportEnabled) {
+  parent: siteStorageBlobs
+  name: 'site-pages'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+var siteExportEnv = siteExportEnabled ? [
+  { name: 'SITE_EXPORT_CONTAINER_URL', value: '${siteStorage!.properties.primaryEndpoints.blob}site-pages' }
+  { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+] : []
 
 resource api 'Microsoft.App/containerApps@2025-07-01' = {
   name: apiAppName
@@ -666,8 +709,9 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: [
+          env: concat([
             { name: 'NODE_ENV', value: 'production' }
+            { name: 'WORKER_JOBS', value: 'events' }
             { name: 'WORKER_PORT', value: '3334' }
             { name: 'WORKER_POLL_MS', value: '2000' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
@@ -680,7 +724,7 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'MAIL_FROM', value: mailFrom }
             { name: 'SYSTEM_MAIL_PROVIDER', value: systemMailProvider }
             { name: 'RESEND_API_KEY', secretRef: 'resend-api-key' }
-          ]
+          ], siteExportEnv)
           probes: [
             {
               type: 'Liveness'
@@ -698,6 +742,83 @@ resource worker 'Microsoft.App/containerApps@2025-07-01' = {
       scale: {
         minReplicas: 1
         maxReplicas: 1
+      }
+    }
+  }
+}
+
+// The same image as the worker, running only website crawls. Its replicas share the
+// work through the database, so it scales on its own without touching the event queue.
+resource crawler 'Microsoft.App/containerApps@2025-07-01' = {
+  name: crawlerAppName
+  location: location
+  identity: managedIdentity
+  dependsOn: [
+    api
+  ]
+  properties: {
+    managedEnvironmentId: containerEnv.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      registries: registryConfig
+      secrets: [
+        // Its scanners mostly wait for websites: a small pool per replica keeps the
+        // other services' connections free when it scales out.
+        {
+          name: 'database-url'
+          value: '${databaseUrl}&connection_limit=4&pool_timeout=20'
+        }
+      ]
+    }
+    template: {
+      revisionSuffix: revisionSuffix
+      // Longer than one page request, so a stopped scanner can hand its page back.
+      terminationGracePeriodSeconds: 30
+      containers: [
+        {
+          name: 'crawler'
+          image: '${loginServer}/kodem-worker:${imageTag}'
+          resources: {
+            cpu: json('0.25')
+            memory: '0.5Gi'
+          }
+          env: [
+            { name: 'NODE_ENV', value: 'production' }
+            { name: 'WORKER_JOBS', value: 'crawl' }
+            { name: 'WORKER_PORT', value: '3334' }
+            { name: 'WORKER_POLL_MS', value: '2000' }
+            { name: 'SITE_CRAWL_SCANNERS', value: '8' }
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
+          ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: {
+                path: '/worker/health'
+                port: 3334
+              }
+              initialDelaySeconds: 30
+              periodSeconds: 30
+              failureThreshold: 3
+            }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: crawlerMinReplicas
+        maxReplicas: crawlerMaxReplicas
+        rules: [
+          {
+            name: 'cpu'
+            custom: {
+              type: 'cpu'
+              metadata: {
+                type: 'Utilization'
+                value: '60'
+              }
+            }
+          }
+        ]
       }
     }
   }

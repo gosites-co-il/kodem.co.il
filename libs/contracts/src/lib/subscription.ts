@@ -15,7 +15,9 @@ export type UsageMetric =
   | 'members'
   | 'events'
   | 'ai_requests'
-  | 'workspaces';
+  | 'workspaces'
+  /** Pages a site crawl processed, unchanged ones included. */
+  | 'site_pages';
 
 export interface Subscription {
   id: string;

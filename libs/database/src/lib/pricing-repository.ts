@@ -1,6 +1,8 @@
 import {
   ALL_MODULE_IDS,
+  DEFAULT_PRICING_PLANS,
   USAGE_METRICS,
+  resolvePricingPlan,
   type ModuleId,
   type PricingPlan,
   type UsageMetric,
@@ -30,9 +32,11 @@ type PricingPlanRow = {
 /** Rows are trusted only as far as their shape: unknown modules and bad limits are dropped. */
 export function mapPricingPlanRow(row: PricingPlanRow): PricingPlan {
   const rawLimits = row.limits && typeof row.limits === 'object' ? (row.limits as Record<string, unknown>) : {};
+  // A row saved before a metric existed has no key for it. That is not "unlimited" (an explicit null).
+  const builtIn = resolvePricingPlan(DEFAULT_PRICING_PLANS, row.id).limits;
   const limits = {} as Record<UsageMetric, number | null>;
   for (const metric of USAGE_METRICS) {
-    const value = rawLimits[metric];
+    const value = metric in rawLimits ? rawLimits[metric] : builtIn[metric];
     limits[metric] = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
   }
   return {

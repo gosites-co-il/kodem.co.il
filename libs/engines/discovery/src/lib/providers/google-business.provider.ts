@@ -7,7 +7,7 @@ export class GoogleBusinessProvider extends SocialPageProvider {
   readonly priority = 85;
   readonly factSource = 'google_business' as const;
 
-  protected extractPlatformFacts(
+  protected override extractPlatformFacts(
     html: string,
     og: Record<string, string>,
     _meta: Record<string, string>,

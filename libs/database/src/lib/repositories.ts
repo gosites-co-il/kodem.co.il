@@ -9,7 +9,7 @@ import {
   KodemEvent,
   EventStore,
 } from '@kodem/contracts';
-import { getPrismaClient } from './client';
+import { getPrismaClient, type DbClient } from './client';
 import { mapEventRowToDomain, mapEventToPersistence } from './mappers';
 import { mapWorkspaceRowToDomain, serializeSetupData } from './mappers/workspace.mapper';
 
@@ -195,7 +195,8 @@ const CLAIM_LEASE_MS = 2 * 60_000;
 const UNKNOWN_CLAIM_MS = 10 * 60_000;
 
 export class PrismaEventStore implements EventStore {
-  private readonly db = getPrismaClient();
+  /** Pass a transaction's client to save an event together with the change it reports. */
+  constructor(private readonly db: DbClient = getPrismaClient()) {}
 
   async save<TPayload extends Record<string, unknown>>(
     event: KodemEvent<TPayload>,

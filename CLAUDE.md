@@ -40,7 +40,7 @@ app (Next.js) ──/api/* rewrite──▶ api (NestJS) ──emit──▶ Eve
 
 - **apps/app** never calls the API host directly from the browser: `next.config.js` rewrites `/api/*` to `API_ORIGIN` (default `http://localhost:3333`, baked at build time).
 - **apps/api** controllers live by feature under `apps/api/src/app/<feature>/`; they orchestrate, call platform/module services and emit events. Global prefix `api`.
-- **apps/worker** is the only place engines run (`apps/worker/src/app/event-processor.service.ts`). Engines return drafts; the worker does persistence. `SETUP_PREPARATION_REQUESTED` events are special-cased to `WorkspaceSetupService`.
+- **apps/worker** is the only place engines run (`apps/worker/src/app/event-processor.service.ts`). Engines return drafts; the worker does persistence. `SETUP_PREPARATION_REQUESTED` events are special-cased to `WorkspaceSetupService`. `WORKER_JOBS` picks what an instance runs: `events` (with site analysis and export) or `crawl` (a separate, scalable service in production).
 - **Events**: `KodemEventBus` (`libs/events`) saves via an `EventStore` (Prisma-backed `PrismaEventStore` in `libs/database`) then runs in-process subscribers. Event type constants are `EVENT_TYPES` in `libs/events/src/lib/constants.ts`. Shared types/IDs (`KodemEvent`, `WorkspaceId`, `createId`) are in `@kodem/contracts`.
 - **apps/marketing** is a static-first Astro site; it may only import shared/platform/design-system/contracts libs.
 
@@ -49,10 +49,10 @@ app (Next.js) ──/api/* rewrite──▶ api (NestJS) ──emit──▶ Eve
 `tsconfig.base.json` `paths` is the source of truth for import aliases. Main groups:
 
 - `@kodem/contracts` — cross-cutting types and interfaces (engines, events, pipeline). `@kodem/events` — event bus + type constants.
-- `@kodem/platform/*` — auth, identity, workspace, permissions, subscription, billing, catalog, feature-flags, notifications, usage, audit, ai (AI Gateway), agent (channel agent service), connections, channels, legal, legal/consent.
+- `@kodem/platform/*` — auth, identity, workspace, permissions, subscription, billing, catalog, feature-flags, notifications, usage, audit, ai (AI Gateway), agent (channel agent service), connections, channels, legal, legal/consent, site-crawl (crawling, analysis and export of a customer's website).
 - `@kodem/workspace/bkm` — Business Knowledge Model mapping/prioritization (`toInsight`, `toRecommendation`, `prioritize`).
 - `@kodem/modules/crm` (+ `crm/feature-leads|contacts|tasks|boards`), `@kodem/modules/conversations`.
-- `@kodem/engines/*` — discovery, insight, recommendation, rule, learning, agent, business-intelligence, pipeline, shared.
+- `@kodem/engines/*` — discovery, insight, recommendation, rule, learning, agent, business-intelligence, site-crawl (page extraction, robots, sitemap, publish plan), pipeline, shared.
 - `@kodem/integrations`, `@kodem/database` (Prisma client + all repositories), `@kodem/shared/utils`.
 - `@kodem/design-system` — shadcn/ui components; `@kodem/shared/ui` is an alias to the same lib. Add components with `npx shadcn@latest add <name>` and export from the lib's `src/index.ts`. Inside this lib use **relative** imports between its own files.
 

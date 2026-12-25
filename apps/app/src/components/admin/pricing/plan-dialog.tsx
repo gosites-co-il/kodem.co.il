@@ -32,6 +32,7 @@ const LIMIT_LABELS: Record<UsageMetric, string> = {
   ai_requests: 'בקשות AI בחודש',
   workspaces: 'סביבות לבעלים',
   events: 'אירועי מערכת בחודש',
+  site_pages: 'דפי אתר לסריקה בחודש',
 };
 
 type Form = {
@@ -71,6 +72,7 @@ function toForm(plan: AdminPricingPlan | null, nextPosition: number): Form {
       ai_requests: limit('ai_requests'),
       workspaces: limit('workspaces'),
       events: limit('events'),
+      site_pages: limit('site_pages'),
     },
     // A new plan stays off the site until someone chooses to show it.
     public: plan?.public ?? false,
@@ -101,6 +103,7 @@ function toPlan(form: Form): PricingPlan {
       ai_requests: toLimit(form.limits.ai_requests),
       workspaces: toLimit(form.limits.workspaces),
       events: toLimit(form.limits.events),
+      site_pages: toLimit(form.limits.site_pages),
     },
     public: form.public,
     selfServe: form.selfServe,

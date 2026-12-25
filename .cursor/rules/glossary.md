@@ -185,6 +185,26 @@ It becomes a Business Profile only after the guest selects it.
 
 ---
 
+# Site Source
+
+A place Kodem reads a business's own content from: its website, or a single external page (such as a landing page) the business owns or may use.
+
+A Site Source belongs to a Workspace. It is not a Connection: it needs no provider account.
+
+---
+
+# Site Crawl
+
+One run that reads selected pages of a Site Source and stores their text as versioned raw data.
+
+A Site Crawl does not change the active pages until it is published. What it finds enters the Business Knowledge Model as unverified knowledge only.
+
+The first Site Crawl of a new customer's website starts by itself when the business is approved, up to what the plan allows.
+
+In Hebrew: סריקת אתר. The program that reads the pages is KodemBot.
+
+---
+
 # Business Knowledge Model (BKM)
 
 The most valuable asset in Kodem.

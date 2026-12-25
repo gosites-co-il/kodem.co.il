@@ -35,6 +35,7 @@ export type UsageLimitNotifier = (input: {
 const METRIC_LABELS: Partial<Record<UsageMetric, string>> = {
   ai_requests: 'בקשות AI',
   members: 'חברי צוות',
+  site_pages: 'דפי אתר בחודש',
 };
 
 /** Default notifier: one email to the workspace owner. */

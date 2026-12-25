@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import {
   BusinessAsset,
   BusinessAssetType,
   BusinessCandidate,
   extractJson,
 } from '@kodem/contracts';
+import { isPrivateAddress, isPublicHostname } from '@kodem/engines/discovery';
 
 export interface RawAsset {
   type?: string;
@@ -250,45 +250,11 @@ export type DnsLookup = (
 
 const defaultLookup: DnsLookup = (host) => dnsLookup(host, { all: true });
 
-function isPrivateIPv4(ip: string): boolean {
-  const [a, b, c] = ip.split('.').map(Number);
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 IETF protocol assignments
-    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking
-    (a === 100 && b >= 64 && b <= 127) ||
-    // 224.0.0.0/4 multicast and 240.0.0.0/4 reserved (incl. broadcast).
-    a >= 224
-  );
-}
-
-function isPrivateAddress(address: string): boolean {
-  const ip = address.toLowerCase();
-  if (isIP(ip) === 4) return isPrivateIPv4(ip);
-  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPrivateIPv4(mapped[1]);
-  if (ip === '::' || ip === '::1') return true;
-  return /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('::ffff:');
-}
-
 async function isPublicTarget(url: URL, lookupImpl: DnsLookup): Promise<boolean> {
   if (url.protocol !== 'https:') return false;
   if (url.port !== '' && url.port !== '443') return false;
   const host = url.hostname.toLowerCase();
-  if (
-    host === 'localhost' ||
-    host.startsWith('[') ||
-    isIP(host) !== 0 ||
-    /\.(internal|local|localhost)$/.test(host) ||
-    !host.includes('.')
-  ) {
-    return false;
-  }
+  if (!isPublicHostname(host)) return false;
   const addresses = await lookupImpl(host);
   return addresses.length > 0 && addresses.every((a) => !isPrivateAddress(a.address));
 }
