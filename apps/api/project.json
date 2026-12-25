@@ -4,6 +4,13 @@
   "sourceRoot": "apps/api/src",
   "projectType": "application",
   "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/apps/api"],
+      "options": {
+        "jestConfig": "apps/api/jest.config.cts"
+      }
+    },
     "build": {
       "executor": "nx:run-commands",
       "options": {
