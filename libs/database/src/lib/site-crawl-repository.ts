@@ -641,9 +641,13 @@ export class SiteCrawlRepository {
       await tx.siteCrawlPage.updateMany({ where: inSource(result.absent), data: { status: 'absent' } });
       if (result.keep.length) {
         // Same text, but the rest of what we read about the page may be newer.
+        // A page whose analysis did not start yet stays new, so that this crawl's analysis covers it.
         await tx.$executeRaw`
           UPDATE "SiteCrawlPage" k
-          SET "crawlId" = s."crawlId", "change" = 'unchanged', "canonicalUrl" = s."canonicalUrl",
+          SET "crawlId" = s."crawlId", "canonicalUrl" = s."canonicalUrl",
+              "change" = CASE WHEN k."change" IN ('new', 'changed') AND EXISTS (
+                SELECT 1 FROM "SiteCrawl" c WHERE c."id" = k."crawlId" AND c."analysisStatus" = 'pending')
+                THEN k."change" ELSE 'unchanged' END,
               "language" = s."language", "structuredData" = s."structuredData",
               "extractionVersion" = s."extractionVersion", "fetchedAt" = s."fetchedAt", "updatedAt" = ${NOW}
           FROM "SiteCrawlPage" s
@@ -681,12 +685,16 @@ export class SiteCrawlRepository {
           data: { every: firstSchedule.every, nextCrawlAt: firstSchedule.next },
         });
       }
+      const unanalyzed = await tx.siteCrawlPage.findFirst({
+        where: { workspaceId, crawlId, status: 'active', change: { in: ['new', 'changed'] } },
+        select: { id: true },
+      });
       await tx.siteCrawl.update({
         where: { id: crawlId },
         data: {
           status: 'done',
           finishedAt: new Date(),
-          analysisStatus: result.activate.length ? 'pending' : null,
+          analysisStatus: unanalyzed ? 'pending' : null,
         },
       });
       await requestExport(tx, workspaceId, [sourceId]);
@@ -701,13 +709,15 @@ export class SiteCrawlRepository {
     }, TX);
   }
 
-  /** Takes a published crawl for analysis; one whose instance stopped is tried once more. */
+  /** Takes a published crawl of a business with a profile for analysis; one whose instance stopped is tried once more. */
   async claimAnalysis(): Promise<AnalysisJob | null> {
     for (;;) {
       const job = await this.db.$transaction(async (tx) => {
         const [found] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT "id" FROM "SiteCrawl"
-          WHERE "analysisStatus" = 'pending' OR ("analysisStatus" = 'running' AND "analysisClaimedAt" < ${LEASE_START})
+          SELECT "id" FROM "SiteCrawl" c
+          WHERE ("analysisStatus" = 'pending' AND EXISTS (
+              SELECT 1 FROM "BusinessProfile" p WHERE p."workspaceId" = c."workspaceId"))
+            OR ("analysisStatus" = 'running' AND "analysisClaimedAt" < ${LEASE_START})
           ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
         if (!found) return null;
         const crawl = await tx.siteCrawl.findUniqueOrThrow({ where: { id: found.id } });
@@ -974,6 +984,10 @@ export class SiteCrawlRepository {
   }
 
   private async crawlView(db: Tx | PrismaClient, row: CrawlRow): Promise<SiteCrawlView> {
+    if (row.analysisStatus === 'pending') {
+      const profile = await db.businessProfile.findUnique({ where: { workspaceId: row.workspaceId }, select: { id: true } });
+      return profile ? mapSiteCrawlRow(row) : { ...mapSiteCrawlRow(row), analysis: 'waiting_for_profile' };
+    }
     if (row.status !== 'running') return mapSiteCrawlRow(row);
     if (row.quotaConsumed !== null) return mapSiteCrawlRow(row);
     const groups = await db.siteCrawlUrl.groupBy({
