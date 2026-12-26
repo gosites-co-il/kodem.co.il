@@ -329,8 +329,12 @@ const replaceAll = (state: PublishState): PublishPlan => {
     });
 
     it('marks an unchanged page without adding a version', async () => {
+      await db.businessProfile.create({ data: { workspaceId: ws, name: 'עסק' } });
       const { id } = await source();
       await crawlAll(id, urls(1), 'h1');
+      const analysis = await repo.claimAnalysis();
+      if (!analysis) throw new Error('nothing to analyze');
+      await repo.finishAnalysis(analysis, 'done');
       await crawlAll(id, urls(1), 'h1');
       const { pages } = await repo.listPages(ws);
       expect(pages).toMatchObject([{ url: `${BASE}p0`, status: 'active', change: 'unchanged' }]);
@@ -562,6 +566,41 @@ const replaceAll = (state: PublishState): PublishPlan => {
   });
 
   describe('the analysis', () => {
+    const addProfile = () => db.businessProfile.create({ data: { workspaceId: ws, name: 'עסק' } });
+    beforeEach(addProfile);
+
+    describe('of a workspace without a business profile', () => {
+      beforeEach(() => db.businessProfile.deleteMany({ where: { workspaceId: ws } }));
+
+      it('waits for the profile', async () => {
+        const { id } = await source();
+        const crawlId = await crawlAll(id, urls(1), 'h1');
+        expect(await repo.claimAnalysis()).toBeNull();
+        expect((await repo.getCrawl(ws, crawlId)).analysis).toBe('waiting_for_profile');
+        expect((await repo.getSource(ws, id)).crawl?.analysis).toBe('waiting_for_profile');
+        await addProfile();
+        expect((await repo.getCrawl(ws, crawlId)).analysis).toBe('pending');
+        expect((await repo.claimAnalysis())?.pages).toHaveLength(1);
+      });
+
+      it('covers unchanged pages that a newer crawl read meanwhile, once', async () => {
+        const { id } = await source();
+        await crawlAll(id, urls(2), 'h1');
+        await crawlAll(id, urls(2), 'h1');
+        const latest = await crawlAll(id, urls(2), 'h1');
+        await addProfile();
+        const analyzed: string[] = [];
+        for (let job = await repo.claimAnalysis(); job; job = await repo.claimAnalysis()) {
+          analyzed.push(...job.pages.map((page) => page.url));
+          await repo.finishAnalysis(job, 'done');
+        }
+        expect(analyzed.sort()).toEqual(urls(2));
+        expect((await repo.getCrawl(ws, latest)).analysis).toBe('done');
+        const next = await crawlAll(id, urls(2), 'h1');
+        expect((await repo.getCrawl(ws, next)).analysis).toBeNull();
+      });
+    });
+
     const expire = () => db.siteCrawl.updateMany({ data: { analysisClaimedAt: minutesAgo(5) } });
 
     it('gets only the pages that are new or changed, once', async () => {

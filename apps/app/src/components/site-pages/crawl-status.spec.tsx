@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { SiteCrawlView, SiteSourceView } from '@kodem/contracts';
-import { CrawlStatus } from './crawl-status';
+import { CrawlStatus, isAnalyzing } from './crawl-status';
 
 const source = (crawl: Partial<SiteCrawlView>): SiteSourceView => ({
   id: 's', kind: 'website', baseUrl: 'https://site.co.il/', host: 'site.co.il', lastCrawledAt: null, every: 'off', nextCrawlAt: null,
@@ -88,6 +88,13 @@ describe('CrawlStatus', () => {
     cleanup();
     show({ status: 'done', analysis: 'failed' });
     expect(screen.getByText(/לא הצלחנו לנתח את התוכן/)).toBeTruthy();
+  });
+
+  it('asks for the business details that the analysis waits for, without polling', () => {
+    show({ status: 'done', analysis: 'waiting_for_profile' });
+    expect(screen.getByRole('link', { name: 'השלימו את פרטי העסק' }).getAttribute('href')).toBe('/setup');
+    expect(screen.queryByText(/לא הצלחנו/)).toBeNull();
+    expect(isAnalyzing(source({ analysis: 'waiting_for_profile' }).crawl)).toBe(false);
   });
 
   it('shows nothing after a clean crawl', () => {

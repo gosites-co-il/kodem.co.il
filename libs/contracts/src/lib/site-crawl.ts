@@ -106,7 +106,8 @@ export interface SiteCrawlView {
   finishedAt: string | null;
   /** Started by the system and not by a member. */
   automatic: boolean;
-  analysis: SiteAnalysisStatus | null;
+  /** 'waiting_for_profile': the facts have nowhere to go until the business is approved. */
+  analysis: SiteAnalysisStatus | 'waiting_for_profile' | null;
 }
 
 export interface SiteSourceView {

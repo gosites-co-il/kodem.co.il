@@ -136,6 +136,17 @@ function AnalysisStatus({ crawl, host }: { crawl: SiteCrawlView; host: string })
       </p>
     );
   }
+  if (crawl.analysis === 'waiting_for_profile') {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        הדפים של {host} נשמרו.{' '}
+        <Link href={ROUTES.setup} className="text-foreground underline underline-offset-4">
+          השלימו את פרטי העסק
+        </Link>{' '}
+        כדי שננתח את התוכן שלהם.
+      </p>
+    );
+  }
   if (crawl.analysis === 'failed') {
     return (
       <p className="text-sm text-muted-foreground" role="status">
